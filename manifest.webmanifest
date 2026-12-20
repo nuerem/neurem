@@ -1,0 +1,23 @@
+{
+  "name": "NullxAnime",
+  "short_name": "NullxAnime",
+  "description": "Anime and manga discovery, tracking and reading. No account required; third-party players may contain ads.",
+  "start_url": "./#/",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#0b0b12",
+  "theme_color": "#0b0b12",
+  "orientation": "any",
+  "categories": ["entertainment"],
+  "icons": [
+    { "src": "assets/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "assets/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "assets/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "Anime", "url": "./#/" },
+    { "name": "Manga", "url": "./#/manga" },
+    { "name": "My Library", "url": "./#/library" },
+    { "name": "Schedule", "url": "./#/schedule" }
+  ]
+}

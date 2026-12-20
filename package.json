@@ -1,0 +1,16 @@
+{
+  "name": "nullxanime",
+  "version": "1.0.0",
+  "private": true,
+  "description": "NullxAnime — sleek anime & manga hub. Static site, no build step.",
+  "type": "module",
+  "scripts": {
+    "start": "node tests/serve.mjs",
+    "test": "node tests/assets.mjs && node tests/profile.mjs && node tests/seasons.mjs && node tests/tv.mjs && node tests/device.mjs && node tests/community.mjs && node tests/kitsune.mjs && node tests/manga-gateway.mjs && node tests/streaming.mjs && node tests/free.mjs && node tests/service-worker.mjs && node tests/e2e.mjs",
+    "lint": "node --check js/main.js"
+  },
+  "devDependencies": {
+    "@sparticuz/chromium": "^138.0.0",
+    "puppeteer-core": "^24.0.0"
+  }
+}
