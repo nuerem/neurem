@@ -1,6 +1,12 @@
 // AnimeGG provider adapted from Kitsune (MIT), commit cd05752f01d3365fdd5a600445703084383f3c78.
 // See LICENSE.kitsune. This is a separately deployed Cloudflare Worker, not a GitHub Pages script.
+// Neurem also exposes /instant: enhanced Instant play with raw stream, caption tracks and
+// intro/outro markers, proxied through the signed /media endpoint.
 const PROVIDER = 'https://www.animegg.org';
+const INSTANT = 'https://megaplay.buzz';
+const INSTANT_ENC_KEY = 'i?LMTAx0Q6,:}50U';   // AES-256 key, zero-padded
+const INSTANT_ENC_IV = "W0;27ToaUpl_P%'c";    // AES-CBC IV
+const INSTANT_CDN_SECRET = 'MpCdnT0k3n!9f2K#xQ7vL5mR8wN1pY4s';
 const MAX_HTML = 2 * 1024 * 1024;
 const MAX_PLAYLIST = 2 * 1024 * 1024;
 const TOKEN_LIFETIME = 6 * 3600;
@@ -133,9 +139,12 @@ function decode64(text) {
   return Uint8Array.from(raw, (c) => c.charCodeAt(0));
 }
 async function key(secret) { return crypto.subtle.importKey('raw', encoder.encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign', 'verify']); }
-async function signUrl(url, secret) {
+function refValid(value) {
+  return typeof value === 'string' && value.length <= 200 && /^https:\/\/[a-z0-9.-]+(?::\d+)?\/$/i.test(value);
+}
+async function signUrl(url, secret, ref = '') {
   safeTarget(url);
-  const payload = base64url(encoder.encode(JSON.stringify({ url, exp: Math.floor(Date.now() / 1000) + TOKEN_LIFETIME })));
+  const payload = base64url(encoder.encode(JSON.stringify({ url, exp: Math.floor(Date.now() / 1000) + TOKEN_LIFETIME, ...(refValid(ref) ? { ref } : {}) })));
   const signature = new Uint8Array(await crypto.subtle.sign('HMAC', await key(secret), encoder.encode(payload)));
   return `${payload}.${base64url(signature)}`;
 }
@@ -146,20 +155,45 @@ async function verifyUrl(token, secret) {
   if (!await crypto.subtle.verify('HMAC', await key(secret), decode64(parts[1]), encoder.encode(parts[0]))) throw new Error('Invalid stream token');
   const payload = JSON.parse(decoder.decode(decode64(parts[0])));
   if (!Number.isInteger(payload.exp) || payload.exp < Math.floor(Date.now() / 1000)) throw new Error('Stream token expired');
-  return safeTarget(payload.url).href;
+  return { url: safeTarget(payload.url).href, ref: refValid(payload.ref) ? payload.ref : `${PROVIDER}/` };
 }
-async function mediaUrl(url, secret, origin) {
-  return `${origin}/media?token=${encodeURIComponent(await signUrl(url, secret))}`;
+async function mediaUrl(url, secret, origin, ref = '') {
+  return `${origin}/media?token=${encodeURIComponent(await signUrl(url, secret, ref))}`;
 }
-async function rewritePlaylist(text, base, secret, origin) {
+// MegaPlay-style CDNs put short-lived HMAC tokens on /<32hex>/<32hex>/ paths.
+// Mint them at fetch time so proxied URLs stay valid beyond the token window.
+async function instantSignFresh(href) {
+  if (/[?&]token=/.test(href)) return href;
+  const match = href.match(/\/([a-f0-9]{32})\/([a-f0-9]{32})\//i);
+  if (!match) return href;
+  const pathKey = `${match[1].toLowerCase()}/${match[2].toLowerCase()}`;
+  const payload = `${Math.floor(Date.now() / 1000) + 90}|${pathKey}`;
+  const signature = new Uint8Array(await crypto.subtle.sign('HMAC', await key(INSTANT_CDN_SECRET), encoder.encode(payload)));
+  const url = new URL(href);
+  url.searchParams.set('token', `${base64url(encoder.encode(payload))}.${base64url(signature)}`);
+  return url.href;
+}
+async function instantDecrypt(enc) {
+  try {
+    const encrypted = decode64(String(enc));
+    if (!encrypted.length || encrypted.length % 16 !== 0) return null;
+    const rawKey = new Uint8Array(32);
+    rawKey.set(encoder.encode(INSTANT_ENC_KEY));
+    const key = await crypto.subtle.importKey('raw', rawKey, { name: 'AES-CBC' }, false, ['decrypt']);
+    const plain = await crypto.subtle.decrypt({ name: 'AES-CBC', iv: encoder.encode(INSTANT_ENC_IV) }, key, encrypted);
+    const data = JSON.parse(decoder.decode(plain));
+    return typeof data?.file === 'string' ? data.file : null;
+  } catch { return null; }
+}
+async function rewritePlaylist(text, base, secret, origin, ref = '') {
   const lines = text.split(/\r?\n/);
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i].trim();
     if (!line) continue;
     if (line.startsWith('#')) {
       const matches = [...lines[i].matchAll(/URI="([^"]+)"/g)];
-      for (const match of matches) lines[i] = lines[i].replace(match[0], `URI="${await mediaUrl(new URL(match[1], base).href, secret, origin)}"`);
-    } else lines[i] = await mediaUrl(new URL(line, base).href, secret, origin);
+      for (const match of matches) lines[i] = lines[i].replace(match[0], `URI="${await mediaUrl(new URL(match[1], base).href, secret, origin, ref)}"`);
+    } else lines[i] = await mediaUrl(new URL(line, base).href, secret, origin, ref);
   }
   return lines.join('\n');
 }
@@ -217,16 +251,55 @@ export default {
         const streams = resolved.flatMap((r) => r.status === 'fulfilled' ? r.value : []);
         return json({ streams }, origin);
       }
+      // Enhanced Instant play: raw stream + caption tracks + intro/outro markers.
+      // The stream URL is minted through /media so CORS and CDN tokens are handled here.
+      if (url.pathname === '/instant') {
+        const anilist = Number(url.searchParams.get('anilist')), episode = Number(url.searchParams.get('episode')), audio = url.searchParams.get('audio');
+        const server = url.searchParams.get('s') || '';
+        if (!Number.isSafeInteger(anilist) || anilist < 1 || !Number.isSafeInteger(episode) || episode < 1 || episode > 10000 || !['sub', 'dub'].includes(audio)) return json({ error: 'Invalid title, episode or audio' }, origin, 400);
+        if (server && !/^[1-9]$/.test(server)) return json({ error: 'Invalid server' }, origin, 400);
+        const pageUrl = `${INSTANT}/stream/ani/${anilist}/${episode}/${audio}`;
+        const { response: pageRes } = await upstream(pageUrl, { headers: { Referer: `${INSTANT}/`, Accept: 'text/html', 'User-Agent': USER_AGENT }, signal: AbortSignal.timeout(15000) });
+        if (!pageRes.ok) return json({ error: `Provider returned HTTP ${pageRes.status}` }, origin, 502);
+        const page = await boundedText(pageRes, MAX_HTML);
+        const mediaId = (page.match(/class=["'][^"']*\bfix-area\b[^"']*["'][^>]*\bdata-id=["']([\w-]+)["']/i)
+          || page.match(/File\s+(\d+)/i)
+          || page.match(/\bdata-id=["']([\w-]+)["']/i))?.[1];
+        if (!mediaId) return json({ error: 'Episode page did not expose a source id' }, origin, 502);
+        const q = new URLSearchParams({ id: mediaId });
+        if (server) q.set('s', server);
+        const { response: srcRes } = await upstream(`${INSTANT}/stream/getSources?${q}`, { headers: { Referer: pageUrl, Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest', 'User-Agent': USER_AGENT }, signal: AbortSignal.timeout(15000) });
+        if (!srcRes.ok) return json({ error: `Provider returned HTTP ${srcRes.status}` }, origin, 502);
+        const data = JSON.parse(await boundedText(srcRes, MAX_HTML));
+        const raw = typeof data?.sources === 'string' ? data.sources : data?.sources?.file;
+        const file = raw || await instantDecrypt(data?.enc);
+        if (typeof file !== 'string' || !/^https:\/\//.test(file)) return json({ error: 'No stream source for this episode' }, origin, 502);
+        const source = safeTarget(file).href;
+        const tracks = [];
+        for (const track of Array.isArray(data?.tracks) ? data.tracks.slice(0, 12) : []) {
+          if (!track || typeof track.file !== 'string' || !/^https:\/\//.test(track.file)) continue;
+          try {
+            tracks.push({ file: await mediaUrl(safeTarget(track.file).href, env.TOKEN_SECRET, url.origin, `${INSTANT}/`), label: String(track.label || 'Subtitles').slice(0, 80), default: track.default === true });
+          } catch { /* skip invalid track URLs */ }
+        }
+        const marker = (v) => (Number.isFinite(Number(v?.start)) && Number.isFinite(Number(v?.end)) && Number(v.end) > Number(v.start) && Number(v.start) >= 0 ? { start: Number(v.start), end: Number(v.end) } : null);
+        return json({
+          url: await mediaUrl(source, env.TOKEN_SECRET, url.origin, `${INSTANT}/`),
+          tracks,
+          intro: marker(data?.intro),
+          outro: marker(data?.outro),
+        }, origin);
+      }
       if (url.pathname === '/media') {
         const target = await verifyUrl(url.searchParams.get('token'), env.TOKEN_SECRET);
-        const requestHeaders = { Referer: `${PROVIDER}/`, Origin: PROVIDER, Accept: '*/*' };
+        const requestHeaders = { Referer: target.ref, Accept: '*/*' };
         const range = request.headers.get('Range');
         if (range && /^bytes=\d*-\d*$/.test(range)) requestHeaders.Range = range;
         // Only time out waiting for headers: aborting after 30 seconds would cut off long videos.
         const controller = new AbortController();
         const timeout = setTimeout(() => controller.abort(), 30000);
         let fetched;
-        try { fetched = await upstream(target, { headers: requestHeaders, signal: controller.signal }); }
+        try { fetched = await upstream(await instantSignFresh(target.url), { headers: requestHeaders, signal: controller.signal }); }
         finally { clearTimeout(timeout); }
         const { response, url: finalUrl } = fetched;
         if (!response.ok && response.status !== 206) return json({ error: `Video host returned HTTP ${response.status}` }, origin, 502);
@@ -235,7 +308,7 @@ export default {
         if (playlist) {
           const text = await boundedText(response, MAX_PLAYLIST);
           if (!text.trimStart().startsWith('#EXTM3U')) throw new Error('Invalid HLS playlist');
-          return new Response(await rewritePlaylist(text, finalUrl, env.TOKEN_SECRET, url.origin), { headers: { ...headers(origin), 'Content-Type': 'application/vnd.apple.mpegurl' } });
+          return new Response(await rewritePlaylist(text, finalUrl, env.TOKEN_SECRET, url.origin, target.ref), { headers: { ...headers(origin), 'Content-Type': 'application/vnd.apple.mpegurl' } });
         }
         const out = headers(origin);
         for (const name of ['content-type', 'content-length', 'content-range', 'accept-ranges']) if (response.headers.has(name)) out[name] = response.headers.get(name);

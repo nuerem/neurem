@@ -14,16 +14,31 @@ export function pageStep(track) {
   return Math.max(Math.round(width * 0.82), Math.min(width, 180));
 }
 
+/**
+ * Scroll a track to `left`. Some engines silently ignore smooth programmatic
+ * scrolling (older TVs, throttled pages) — if the position did not move at all
+ * shortly after, snap there directly so the control never feels dead.
+ */
+function scrollTrackTo(track, left) {
+  const start = track.scrollLeft;
+  const target = Math.max(0, left);
+  try {
+    track.scrollTo({ left: target, behavior: 'smooth' });
+  } catch {
+    track.scrollLeft = target;
+    return;
+  }
+  setTimeout(() => {
+    try { if (track.scrollLeft === start && target !== start) track.scrollLeft = target; } catch { /* detached */ }
+  }, 350);
+}
+
 export function scrollByPage(track, direction) {
   const step = pageStep(track);
   if (!step || !direction) return;
   const max = Math.max(0, track.scrollWidth - track.clientWidth);
   const target = Math.max(0, Math.min(max, track.scrollLeft + direction * step));
-  try {
-    track.scrollTo({ left: target, behavior: 'smooth' });
-  } catch {
-    track.scrollLeft = target;
-  }
+  scrollTrackTo(track, target);
 }
 
 /** Scroll the smallest amount that brings `item` fully into view. */
@@ -33,8 +48,8 @@ export function revealInTrack(track, item) {
   const end = start + item.offsetWidth;
   const viewStart = track.scrollLeft;
   const viewEnd = viewStart + track.clientWidth;
-  if (start < viewStart) track.scrollTo({ left: Math.max(0, start - 12), behavior: 'smooth' });
-  else if (end > viewEnd) track.scrollTo({ left: end - track.clientWidth + 12, behavior: 'smooth' });
+  if (start < viewStart) scrollTrackTo(track, Math.max(0, start - 12));
+  else if (end > viewEnd) scrollTrackTo(track, end - track.clientWidth + 12);
 }
 
 /** Keep the arrow buttons honest: hide (and disable) them at the edges. */

@@ -215,7 +215,21 @@ html[data-theme="light"] .hero-shade { background: linear-gradient(to right, rgb
 .vp-row .vp-txt { font-weight: 800; font-size: 13px; padding: 0 10px; } .vp-row .vp-txt.on { color: var(--accent); }
 .vp-vol { display: flex; align-items: center; } .vp-volrange { width: 0 !important; opacity: 0; transition: width .2s, opacity .2s; } .vp-vol:hover .vp-volrange, .vp-vol:focus-within .vp-volrange { width: 80px !important; opacity: 1; margin-right: 8px; }
 .vp-time { font-size: 13px; font-variant-numeric: tabular-nums; margin-left: 8px; color: rgba(255, 255, 255, .9); white-space: nowrap; }
-@media (max-width: 560px) { .vp-vol, .vp-row [data-c="back"], .vp-row [data-c="fwd"] { display: none; } .vp-bigplay { width: 60px; height: 60px; } }
+.vp-skip { position: absolute; right: 16px; bottom: 86px; z-index: 6; display: flex; align-items: center; gap: 8px; padding: 10px 16px; border-radius: 10px; border: 1px solid rgba(255, 255, 255, .35); background: rgba(10, 10, 18, .82); color: #fff; font-weight: 800; font-size: 14px; cursor: pointer; backdrop-filter: blur(6px); transition: transform .15s, background .15s; }
+.vp-skip:hover { background: rgba(139, 92, 246, .9); transform: translateY(-2px); }
+.vp-skip kbd { font: 700 11px/1.4 inherit; padding: 2px 6px; border-radius: 5px; background: rgba(255, 255, 255, .18); }
+.vp-unmute { position: absolute; left: 50%; bottom: 86px; transform: translateX(-50%); z-index: 6; display: flex; align-items: center; gap: 8px; padding: 9px 16px; border-radius: 999px; border: 1px solid rgba(255, 255, 255, .3); background: rgba(10, 10, 18, .8); color: #fff; font-weight: 700; font-size: 13.5px; cursor: pointer; backdrop-filter: blur(6px); }
+.vp-unmute:hover { background: rgba(139, 92, 246, .85); }
+.vp-unmute svg { width: 18px; height: 18px; }
+.vp.native-controls .vp-skip, .vp.native-controls .vp-unmute { display: none; }
+.next-countdown { position: absolute; left: 14px; bottom: 14px; z-index: 7; display: flex; align-items: center; gap: 14px; padding: 12px 14px; border-radius: 14px; border: 1px solid rgba(255, 255, 255, .18); background: rgba(12, 12, 22, .88); backdrop-filter: blur(10px); color: #fff; box-shadow: 0 14px 40px rgba(0, 0, 0, .45); animation: nx-count-in .25s ease; }
+.next-count-copy { display: flex; flex-direction: column; gap: 2px; }
+.next-count-copy b { display: flex; align-items: center; gap: 6px; font-size: 13px; letter-spacing: .02em; }
+.next-count-copy b svg { width: 15px; height: 15px; }
+.next-count-copy span { font-size: 12.5px; color: rgba(255, 255, 255, .75); }
+.next-count-actions { display: flex; gap: 8px; }
+@keyframes nx-count-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+@media (max-width: 560px) { .vp-vol, .vp-row [data-c="back"], .vp-row [data-c="fwd"] { display: none; } .vp-bigplay { width: 60px; height: 60px; } .vp-skip { bottom: 74px; right: 10px; } .vp-unmute { bottom: 74px; } .next-countdown { left: 8px; right: 8px; bottom: 8px; flex-wrap: wrap; } }
 
 /* ----- Manga reader -------------------------------------------------------------------------- */
 body.reading .topbar, body.reading .footer, body.reading .tabbar { display: none; }

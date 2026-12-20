@@ -32,7 +32,10 @@ export const DEFAULT_SETTINGS = {
   readerFit: 'width',     // width | height | original
   readerDataSaver: false,
   autoNext: true,
+  autoSkipIntro: false,
+  introLength: 90,         // seconds; the skip-intro pill ends here
   instantAudio: 'sub',
+  instantServer: 1,        // provider-side server number for Instant play
   instantPopupProtection: false, // opt-in: MegaPlay may refuse sandboxed playback
   aniweebAudio: 'sub',
   extraAudio: 'sub',

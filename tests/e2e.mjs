@@ -143,13 +143,19 @@ try {
   // Activate a control from the DOM (immune to sticky-header hit testing).
   const __activate = (selector) => page.$eval(selector, (element) => element.click());
   // Scroll a strip to one of its chips using the shared carousel helper.
+  // Returns the settled scroll position plus geometry so failures can be diagnosed.
   const __stripReveal = (itemSelector) => page.evaluate(async (selector) => {
     const { revealInTrack } = await import('./js/ui/scrollRail.js');
     const item = document.querySelector(selector);
     const track = item.closest('.ep-strip-track, .rail-track, .tabs-scroll');
+    const geo = { offsetLeft: item.offsetLeft, offsetWidth: item.offsetWidth, clientWidth: track.clientWidth, scrollWidth: track.scrollWidth, scrollLeft: track.scrollLeft };
     revealInTrack(track, item);
-    await new Promise((resolve) => setTimeout(resolve, 400));
-    return track.scrollLeft;
+    const timeline = [track.scrollLeft];
+    for (let i = 0; i < 12; i++) {
+      await new Promise((resolve) => setTimeout(resolve, 60));
+      timeline.push(track.scrollLeft);
+    }
+    return { left: track.scrollLeft, timeline, geo };
   }, itemSelector);
 
   console.log('Update notices');
@@ -300,21 +306,21 @@ try {
     setMarks('anime', '1000', []);
     return renders > 0 && renders <= 2;
   }));
-  check('watch page defaults to the episode player without setup', await visit('/watch/1000/1', '#stage iframe', { shot: 'watch' }) && await page.$eval('#stage iframe', (e) => e.src === 'https://megaplay.buzz/stream/ani/1000/1/sub' && !e.hasAttribute('sandbox')) && !(await page.$('#deployment-url')));
+  check('watch page defaults to the episode player without setup', await visit('/watch/1000/1', '#stage iframe', { shot: 'watch' }) && await page.$eval('#stage iframe', (e) => { const u = new URL(e.src); return u.hostname === 'megaplay.buzz' && u.pathname === '/stream/ani/1000/1/sub' && !e.hasAttribute('sandbox'); }) && !(await page.$('#deployment-url')));
   check('unavailable MKissa is not presented as a playable provider', !(await page.$('[data-src="mkissa"]')));
   check('instant player remembers audio and episode', await (async () => {
     await page.click('[data-instant-audio="dub"]');
-    const switched = await page.$eval('#stage iframe', (e) => e.src.endsWith('/1000/1/dub'));
+    const switched = await page.$eval('#stage iframe', (e) => new URL(e.src).pathname.endsWith('/1000/1/dub'));
     // A full navigation avoids racing the router's re-render: the saved audio
     // choice must survive a reload on the next episode.
     await visit('/watch/1000/2', '#stage iframe');
-    const remembered = await page.$eval('#stage iframe', (e) => e.src.endsWith('/1000/2/dub'));
+    const remembered = await page.$eval('#stage iframe', (e) => new URL(e.src).pathname.endsWith('/1000/2/dub'));
     if (!switched || !remembered) {
       const state = await page.evaluate(() => ({ src: document.querySelector('#stage iframe')?.src, saved: JSON.parse(localStorage.getItem('nx:settings') || '{}').instantAudio, hash: location.hash }));
       throw new Error(`audio memory failed: ${JSON.stringify(state)}`);
     }
     await visit('/watch/1000/1', '#stage iframe'); await page.click('[data-instant-audio="sub"]');
-    return await page.$eval('#stage iframe', (e) => e.src.endsWith('/1000/1/sub'));
+    return await page.$eval('#stage iframe', (e) => new URL(e.src).pathname.endsWith('/1000/1/sub'));
   })());
   check('optional popup protection constrains the instant player', await (async () => {
     await page.$eval('[data-instant-protect]', (e) => e.click());
@@ -327,7 +333,7 @@ try {
     await page.$eval('[data-instant-protect]', (e) => e.click());
     const warning = await page.$eval('#player-notice', (e) => e.textContent.includes('Remove sandbox') && e.textContent.includes('popups'));
     await page.$eval('[data-allow-instant]', (e) => e.click());
-    const reset = await page.$eval('#stage iframe', (e) => !e.hasAttribute('sandbox') && e.src.endsWith('/1000/1/sub'));
+    const reset = await page.$eval('#stage iframe', (e) => !e.hasAttribute('sandbox') && new URL(e.src).pathname.endsWith('/1000/1/sub'));
     const retained = await page.evaluate(async () => (await import('./js/store.js')).getSettings().instantPopupProtection === false);
     return warning && reset && retained && !(await page.$('[data-allow-instant]'));
   })());
@@ -362,14 +368,15 @@ try {
       const layout = await page.evaluate(() => ({ viewport: innerWidth, strip: document.querySelector('.episode-strip')?.getBoundingClientRect().width, track: document.querySelector('#episode-track')?.getBoundingClientRect().width, cols: getComputedStyle(document.querySelector('.watch')).gridTemplateColumns }));
       throw new Error(`layout: ${JSON.stringify(layout)}`);
     }
-    const before = await __stripReveal('#episode-track .ep-chip[data-epstrip="14"]');
+    const reveal = await __stripReveal('#episode-track .ep-chip[data-epstrip="14"]');
+    const before = reveal.left;
     const trackBox = await page.$eval('#episode-track', (e) => ({ width: e.clientWidth, scroll: e.scrollWidth }));
     const link = await page.$eval('#episode-track .ep-chip[data-epstrip="14"]', (e) => e.getAttribute('href'));
     if (link !== '#/watch/1001/14') throw new Error(`episode chip link was lost: ${link}`);
     const prevEnabled = await page.$eval('#episode-strip [data-epdir="-1"]', (e) => !e.disabled);
     const chips = await count('#episode-track .ep-chip');
     await page.setViewport({ width: 1440, height: 900 });
-    if (!overflow || before <= 0 || !prevEnabled) throw new Error(`strip: chips=${chips} overflow=${overflow} scrolled=${before} prev=${prevEnabled} track=${JSON.stringify(trackBox)}`);
+    if (!overflow || before <= 0 || !prevEnabled) throw new Error(`strip: chips=${chips} overflow=${overflow} scrolled=${before} prev=${prevEnabled} track=${JSON.stringify(trackBox)} reveal=${JSON.stringify(reveal)}`);
     return true;
   })());
   check('watch page offers an up-next episode card', await (async () => {
@@ -404,7 +411,7 @@ try {
   })());
   check('instant player retry remains on the episode', await (async () => {
     await page.click('[data-instant-retry]');
-    return await page.$eval('#stage iframe', (e) => e.src.endsWith('/1000/1/sub'));
+    return await page.$eval('#stage iframe', (e) => new URL(e.src).pathname.endsWith('/1000/1/sub'));
   })());
   check('unwanted watch tabs are removed', await (async () => !(await page.$('[data-src="yt-0"]')) && !(await page.$('[data-src="trailer"]')) && !(await page.$('[data-src="mine"]')) && !(await page.$('[data-src="official"]')))());
   check('anime alternatives prioritize the sample-tested players', await (async () => {
@@ -414,10 +421,10 @@ try {
   })());
   check('Aniweeb offers built-in episode servers', await (async () => {
     await page.$eval('[data-src="aniweeb"]', (e) => e.click());
-    const first = await page.$eval('#stage iframe', (e) => e.src === 'https://api.aniweeb.net/embed/ani/1000/1?track=sub&server=1');
+    const first = await page.$eval('#stage iframe', (e) => { const u = new URL(e.src); return u.hostname === 'api.aniweeb.net' && u.pathname === '/embed/ani/1000/1' && u.searchParams.get('track') === 'sub' && u.searchParams.get('server') === '1'; });
     await page.$eval('[data-aniweeb-server="2"]', (e) => e.click());
     await page.$eval('[data-aniweeb-audio="dub"]', (e) => e.click());
-    return first && await page.$eval('#stage iframe', (e) => e.src === 'https://api.aniweeb.net/embed/ani/1000/1?track=dub&server=2') && !(await page.$('#panel input[type="url"]'));
+    return first && await page.$eval('#stage iframe', (e) => { const u = new URL(e.src); return u.pathname === '/embed/ani/1000/1' && u.searchParams.get('track') === 'dub' && u.searchParams.get('server') === '2'; }) && !(await page.$('#panel input[type="url"]'));
   })());
   check('additional episode players use sandboxed embeds and audio choices', await (async () => {
     for (const [id, host] of [['supaplay', 'supaplay.fun'], ['aniembed', 'aniembed.se'], ['nexus', 'www.moviesnexus.fun'], ['megavid', 'megavid.buzz'], ['shonen', 'shonen.to']]) {
@@ -890,10 +897,10 @@ try {
     const mobileNav = await page.$eval('#tabbar [data-nav="adult"]', (el) => { const r = el.getBoundingClientRect(); return getComputedStyle(el.parentElement).display === 'flex' && r.left >= 0 && r.right <= innerWidth; });
     await page.setViewport({ width: 1440, height: 900 });
     await visit('/watch/1099/1', '#markbtn');
-    const adultServer = await page.$eval('#stage iframe', (e) => e.src === 'https://megavid.buzz/ani/1099/1/sub' && e.hasAttribute('sandbox'));
+    const adultServer = await page.$eval('#stage iframe', (e) => { const u = new URL(e.src); return u.hostname === 'megavid.buzz' && u.pathname === '/ani/1099/1/sub' && e.hasAttribute('sandbox'); });
     const separated = (await text('.adult-player-notice')).includes('not verified') && await count('#tabs [data-src="library"]') === 0 && await count('#tabs [data-src="megavid"]') === 1;
     await page.$eval('#tabs [data-src="supaplay"]', (e) => e.click());
-    const switched = await page.$eval('#stage iframe', (e) => e.src === 'https://supaplay.fun/stream/ani/1099/1/sub' && e.hasAttribute('sandbox'));
+    const switched = await page.$eval('#stage iframe', (e) => { const u = new URL(e.src); return u.hostname === 'supaplay.fun' && u.pathname === '/stream/ani/1099/1/sub' && e.hasAttribute('sandbox'); });
     await page.$eval('#markbtn', (e) => e.click());
     await visit('/search?type=manga&rating=adult', '.grid .card');
     const badge = (await text('.grid .card')).includes('18+');

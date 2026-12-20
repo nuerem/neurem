@@ -31,7 +31,11 @@ export default async function settings(ctx) {
       </section>
 
       <section class="glass set-card"><h2>Watching</h2>
-        <div class="set-row"><div><b>Auto-play next episode</b><small>When a video in the built-in player finishes.</small></div>${toggle('autoNext', s.autoNext)}</div>
+        <div class="set-row"><div><b>Auto-play</b><small>Start an episode as soon as it loads. Browsers may still require a tap before sound plays.</small></div>${toggle('autoplay', s.autoplay !== false)}</div>
+        <div class="set-row"><div><b>Auto-play next episode</b><small>Show a short countdown when a video finishes or its outro starts, then continue.</small></div>${toggle('autoNext', s.autoNext)}</div>
+        <div class="set-row"><div><b>Auto-skip intro</b><small>Jump past the opening automatically in the built-in player. A “Skip intro” button always appears during the intro.</small></div>${toggle('autoSkipIntro', s.autoSkipIntro)}</div>
+        <div class="set-row"><div><b>Intro length</b><small>Where the skip-intro button lands.</small></div>
+          <div class="seg" role="group" aria-label="Intro length">${[60, 90, 120].map((n) => html`<button data-set="introLength" data-v="${n}" class="${Number(s.introLength) === n ? 'on' : ''}" aria-pressed="${Number(s.introLength) === n}">${n === 90 ? '1.5 min' : `${n / 60} min`}</button>`)}</div></div>
       </section>
 
       <section class="glass set-card"><h2>Manga reader</h2>

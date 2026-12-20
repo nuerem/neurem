@@ -1,5 +1,6 @@
 // Lightweight custom video player (MP4 / WebM / HLS) with keyboard control, speed, quality, captions, PiP.
-// Used for the Internet Archive library and for the user's own links / local files.
+// Used for the Internet Archive library, direct provider streams and the user's own links / local files.
+// Neurem: reliable subtitle loading, skip intro / outro, autoplay with muted fallback.
 
 import { html, esc, fmtClock, clamp, $, $$ } from './util.js';
 import { icon } from './ui/icons.js';
@@ -20,17 +21,33 @@ export function loadHls() {
 const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
 const isHls = (u) => /\.m3u8(\?|#|$)/i.test(u);
 
-/** Convert an SRT file's text to WebVTT. */
+/** Convert an SRT file's text to WebVTT. Tolerates BOMs, short stamps and missing hours. */
 export function srtToVtt(srt) {
-  return 'WEBVTT\n\n' + srt.replace(/\r+/g, '').replace(/(\d+:\d+:\d+),(\d+)/g, '$1.$2').trim();
+  const body = String(srt || '')
+    .replace(/^\uFEFF/, '')
+    .replace(/\r\n?/g, '\n')
+    // SRT uses comma decimals; VTT needs dots and 3-digit milliseconds.
+    .replace(/(\d{1,2}:\d{2}(?::\d{2})?)[,.](\d{1,3})/g, (_, stamp, ms) => `${stamp}.${String(ms).padEnd(3, '0')}`)
+    .trim();
+  if (/^WEBVTT/i.test(body)) return body;
+  return `WEBVTT\n\n${body}`;
+}
+
+function shortTag(entry) {
+  const tag = (entry.lang || entry.label || '').trim();
+  if (!tag) return 'CC';
+  return tag.slice(0, 2).toUpperCase();
 }
 
 export function createPlayer(host, opts = {}) {
-  const { src, poster, subtitle, format, crossOrigin = false, startAt = 0, onProgress, onEnded, onError, autoplay = false, label = '' } = opts;
+  const { src, poster, subtitle, format, crossOrigin = false, startAt = 0, onProgress, onEnded, onError, autoplay = false, label = '',
+    introEnd = 0, autoSkipIntro = false, outroStart = 0, onOutroStart } = opts;
   host.innerHTML = html`<div class="vp" tabindex="0" aria-label="${label || 'Video player'}">
     <video playsinline webkit-playsinline preload="metadata" ${poster ? html`poster="${poster}"` : ''}></video>
     <button type="button" class="vp-native-toggle" hidden aria-pressed="false">TV controls</button>
     <div class="vp-center"><button class="vp-bigplay" aria-label="Play">${icon('play')}</button><div class="spinner vp-spin" hidden></div></div>
+    <button type="button" class="vp-unmute" hidden>${icon('volume')} Tap for sound</button>
+    <button type="button" class="vp-skip" hidden>Skip intro <kbd>S</kbd></button>
     <div class="vp-msg" hidden></div>
     <div class="vp-controls">
       <div class="vp-seek"><div class="vp-buf"></div><input type="range" class="vp-range" min="0" max="1000" value="0" step="1" aria-label="Seek"><span class="vp-tip" hidden></span></div>
@@ -55,6 +72,7 @@ export function createPlayer(host, opts = {}) {
   const range = $('.vp-range', root), volRange = $('.vp-volrange', root), time = $('.vp-time', root);
   const buf = $('.vp-buf', root), spin = $('.vp-spin', root), msg = $('.vp-msg', root), big = $('.vp-bigplay', root);
   const btn = (n) => $(`[data-c="${n}"]`, root), nativeToggle = $('.vp-native-toggle', root);
+  const skipBtn = $('.vp-skip', root), unmuteBtn = $('.vp-unmute', root);
   const tvMode = document.documentElement.dataset.tvMode === 'on';
   if (tvMode) { nativeToggle.hidden = false; v.preload = 'auto'; }
   let hls = null, hideT, stallT, lastSave = 0, destroyed = false, seeking = false, levels = [], levelIdx = -1, speedI = 2, mediaRecoveries = 0;
@@ -75,6 +93,25 @@ export function createPlayer(host, opts = {}) {
       if (result && typeof result.catch === 'function') result.catch(() => { if (!destroyed && !quiet && v.paused) fail('Playback could not start. Try TV controls, another source, or a compatible video format.'); });
     } catch { if (!quiet) fail('Playback could not start. Try TV controls, another source, or a compatible video format.'); }
   };
+  // Autoplay is often blocked unmuted; fall back to muted playback with a sound chip.
+  const autoplayStart = () => {
+    if (!autoplay || destroyed) return;
+    const tryPlay = () => { try { return v.play(); } catch { return Promise.reject(new Error('blocked')); } };
+    const result = tryPlay();
+    if (!result || typeof result.catch !== 'function') return;
+    result.catch(() => {
+      if (destroyed) return;
+      v.muted = true;
+      const retry = tryPlay();
+      if (retry && typeof retry.then === 'function') retry.then(() => { if (!destroyed) unmuteBtn.hidden = false; }).catch(() => {});
+    });
+  };
+  unmuteBtn.addEventListener('click', () => {
+    v.muted = false;
+    try { v.volume = clamp(Math.max(v.volume, 0.6), 0, 1); } catch { /* ignore */ }
+    unmuteBtn.hidden = true;
+    requestPlay();
+  });
 
   /* ----- source ----- */
   (async () => {
@@ -99,22 +136,95 @@ export function createPlayer(host, opts = {}) {
           });
         }
       } else v.src = src;
-      if (subtitle) await addSubtitle(subtitle);
-      if (autoplay) requestPlay(true);
+      const tracks = Array.isArray(subtitle) ? subtitle : subtitle ? [subtitle] : [];
+      for (const entry of tracks) addSubtitle(entry);
+      autoplayStart();
     } catch (e) { fail(e.message); }
   })();
 
-  async function addSubtitle(url) {
-    let href = url;
-    if (/\.srt(\?|#|$)/i.test(url)) {
-      try { const t = await (await fetch(url)).text(); const b = URL.createObjectURL(new Blob([srtToVtt(t)], { type: 'text/vtt' })); blobs.push(b); href = b; } catch { return; }
+  /* ----- subtitles (captions) ----- */
+  const subs = [];
+  const syncCc = () => {
+    const showing = subs.filter((s) => s.track.mode === 'showing');
+    btn('cc').hidden = subs.length === 0;
+    btn('cc').classList.toggle('on', showing.length > 0);
+    btn('cc').textContent = showing.length > 0 ? `CC ${shortTag(showing[0])}` : 'CC';
+    btn('cc').title = showing.length > 0 ? `Subtitles: ${showing[0].label}. Click to change` : 'Subtitles: off. Click to enable';
+  };
+  const notifySubs = (text) => {
+    // Subtle, non-fatal: keep playback going but tell the viewer captions failed.
+    if (subs.length) return;
+    showMsg(text);
+  };
+  async function addSubtitle(entry) {
+    const item = typeof entry === 'string' ? { url: entry } : { ...entry };
+    if (!item.url) return;
+    item.label = item.label || 'Subtitles';
+    item.lang = item.lang || 'en';
+    let href = item.url, knownText = false;
+    // Try to load the text ourselves so SRT can be converted and the cue file can be
+    // re-served same-origin. Providers without CORS block this; fall back to <track src>.
+    try {
+      const res = await fetch(item.url, { credentials: 'omit' });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      let text = await res.text();
+      knownText = true;
+      if (!/^\uFEFF?\s*WEBVTT/i.test(text)) text = srtToVtt(text);
+      else if (/^\uFEFF/.test(text)) text = text.replace(/^\uFEFF/, '');
+      const b = URL.createObjectURL(new Blob([text], { type: 'text/vtt' }));
+      blobs.push(b);
+      href = b;
+    } catch {
+      if (/\.srt(\?|#|$)/i.test(item.url)) {
+        // SRT cannot be shown without converting it first.
+        notifySubs('Subtitles could not be loaded (the provider blocked them).');
+        return;
+      }
+      // A cross-origin VTT <track> needs CORS too, but try anyway — it is the only shot.
     }
     const tr = document.createElement('track');
-    tr.kind = 'subtitles'; tr.label = 'Subtitles'; tr.srclang = 'en'; tr.src = href; tr.default = true;
+    tr.kind = 'subtitles'; tr.label = item.label; tr.srclang = item.lang; tr.src = href;
+    tr.default = item.default !== false;
+    let settled = false;
+    const record = { track: tr, label: item.label, lang: item.lang };
+    tr.addEventListener('load', () => {
+      settled = true;
+      // `default` on a dynamically added track is unreliable across browsers —
+      // force showing mode so captions actually appear.
+      if (item.default !== false && tr.mode !== 'showing') tr.mode = 'showing';
+      syncCc();
+    });
+    tr.addEventListener('error', () => {
+      settled = true;
+      notifySubs('Subtitles could not be loaded (the provider blocked them).');
+      syncCc();
+    });
     v.appendChild(tr);
-    btn('cc').hidden = false;
-    btn('cc').classList.add('on');
+    subs.push(record);
+    // Belt and braces: assert showing now and again after layout, covering browsers
+    // where a late-added track never fires `load` for a same-origin blob.
+    if (item.default !== false) tr.mode = 'showing';
+    syncCc();
+    requestAnimationFrame(() => { if (!destroyed && !settled && item.default !== false && tr.mode !== 'showing') { tr.mode = 'showing'; syncCc(); } });
   }
+
+  /* ----- intro / outro ----- */
+  const introLength = Number.isFinite(Number(introEnd)) && Number(introEnd) > 10 ? Number(introEnd) : 0;
+  const outroAt = Number.isFinite(Number(outroStart)) && Number(outroStart) > 30 ? Number(outroStart) : 0;
+  let introDone = !introLength, outroFired = !outroAt;
+  const syncSkip = () => {
+    const t = v.currentTime || 0;
+    const inIntro = introLength && !introDone && t >= 0.5 && t < introLength - 2;
+    skipBtn.hidden = !inIntro;
+  };
+  const skipIntro = () => {
+    if (!introLength) return;
+    introDone = true;
+    skipBtn.hidden = true;
+    try { v.currentTime = Math.min(introLength, (v.duration || introLength) - 1); } catch { /* stream not seekable yet */ }
+    bumpControls();
+  };
+  skipBtn.addEventListener('click', skipIntro);
 
   /* ----- state ----- */
   const paint = () => {
@@ -132,9 +242,20 @@ export function createPlayer(host, opts = {}) {
     big.hidden = p;
     if (p) bumpControls(); else { root.classList.add('show'); }
   };
-  v.addEventListener('loadedmetadata', () => { if (startAt > 5 && startAt < v.duration - 15) v.currentTime = startAt; paint(); });
+  v.addEventListener('loadedmetadata', () => {
+    if (startAt > 5 && startAt < v.duration - 15) v.currentTime = startAt;
+    // Resuming past the intro should not re-arm the skip pill.
+    if (introLength && (v.currentTime || 0) >= introLength - 2) introDone = true;
+    paint(); syncSkip();
+  });
   v.addEventListener('timeupdate', () => {
     paint();
+    const t = v.currentTime || 0;
+    if (introLength && !introDone) {
+      if (autoSkipIntro && t >= 1 && t < introLength - 3) skipIntro();
+      else syncSkip();
+    }
+    if (outroAt && !outroFired && t >= outroAt) { outroFired = true; onOutroStart?.(); }
     if (Date.now() - lastSave > 5000 && v.duration) { lastSave = Date.now(); onProgress?.(v.currentTime, v.duration); }
   });
   v.addEventListener('progress', paint);
@@ -144,7 +265,7 @@ export function createPlayer(host, opts = {}) {
     spin.hidden = false; clearTimeout(stallT);
     stallT = setTimeout(() => { if (!destroyed && !v.paused) showMsg('Still buffering. Try another source or a lower quality. Some TVs cannot play every video format.'); }, 12000);
   });
-  v.addEventListener('playing', () => { clearTimeout(stallT); spin.hidden = true; showMsg(''); });
+  v.addEventListener('playing', () => { clearTimeout(stallT); spin.hidden = true; showMsg(''); if (!v.muted) unmuteBtn.hidden = true; });
   v.addEventListener('canplay', () => { clearTimeout(stallT); spin.hidden = true; });
   v.addEventListener('error', () => {
     if (hls) return;
@@ -153,6 +274,7 @@ export function createPlayer(host, opts = {}) {
   v.addEventListener('volumechange', () => {
     setIcon(btn('mute'), v.muted || v.volume === 0 ? 'mute' : 'volume');
     volRange.value = v.muted ? 0 : v.volume;
+    if (!v.muted) unmuteBtn.hidden = true;
     try { localStorage.setItem('nx:vol', String(v.volume)); localStorage.setItem('nx:muted', v.muted ? '1' : '0'); } catch { /* storage may be disabled */ }
   });
 
@@ -193,7 +315,17 @@ export function createPlayer(host, opts = {}) {
     else if (c === 'full') fullscreen();
     else if (c === 'pip') { if (document.pictureInPictureElement) document.exitPictureInPicture(); else v.requestPictureInPicture?.().catch(() => {}); }
     else if (c === 'speed') { speedI = (speedI + 1) % SPEEDS.length; v.playbackRate = SPEEDS[speedI]; b.textContent = `${SPEEDS[speedI]}×`; }
-    else if (c === 'cc') { const t = v.textTracks[0]; if (t) { t.mode = t.mode === 'showing' ? 'hidden' : 'showing'; b.classList.toggle('on', t.mode === 'showing'); } }
+    else if (c === 'cc') {
+      if (!subs.length) return;
+      // Cycle: showing one → next one → … → all off → first one.
+      const showing = subs.findIndex((s) => s.track.mode === 'showing');
+      subs.forEach((s) => { s.track.mode = 'hidden'; });
+      const next = showing + 1;
+      if (next > 0 && next < subs.length) subs[next].track.mode = 'showing';
+      else if (next >= subs.length) { /* all off */ }
+      else subs[0].track.mode = 'showing';
+      syncCc();
+    }
     else if (c === 'quality' && hls) {
       const order = [-1, ...levels.map((l) => l.i)];
       levelIdx = order[(order.indexOf(levelIdx) + 1) % order.length];
@@ -228,6 +360,7 @@ export function createPlayer(host, opts = {}) {
     else if (k === 'arrowright') skip(5);
     else if (k === 'j') skip(-10);
     else if (k === 'l') skip(10);
+    else if (k === 's' && !skipBtn.hidden) skipIntro();
     else if (k === 'arrowup') { v.volume = clamp(v.volume + 0.05, 0, 1); }
     else if (k === 'arrowdown') { v.volume = clamp(v.volume - 0.05, 0, 1); }
     else if (k === 'm') v.muted = !v.muted;
@@ -242,6 +375,7 @@ export function createPlayer(host, opts = {}) {
 
   return {
     video: v,
+    skipIntro,
     destroy() {
       destroyed = true;
       clearTimeout(hideT); clearTimeout(stallT);
