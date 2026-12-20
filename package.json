@@ -1,8 +1,8 @@
 {
-  "name": "nullxanime",
+  "name": "neurem",
   "version": "1.0.0",
   "private": true,
-  "description": "NullxAnime — sleek anime & manga hub. Static site, no build step.",
+  "description": "Neurem — sleek anime & manga hub. Static site, no build step.",
   "type": "module",
   "scripts": {
     "start": "node tests/serve.mjs",

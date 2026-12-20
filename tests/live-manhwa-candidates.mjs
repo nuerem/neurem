@@ -2,7 +2,7 @@
 import puppeteer from 'puppeteer-core';
 import chromium from '@sparticuz/chromium';
 const BASE = 'https://manga-scrape-api.vercel.app/api/scrape/';
-const PROBE = 'https://inkflow-gab.github.io/__nx_manhwa_candidates__';
+const PROBE = 'https://nuerem.github.io/__nx_manhwa_candidates__';
 const note = (level, text) => console.log(`::${level}::${text.replace(/%/g, '%25').replace(/\r/g, '%0D').replace(/\n/g, '%0A')}`);
 let browser;
 try {

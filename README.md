@@ -1,10 +1,10 @@
-<p align="center"><img src="assets/icon-192.png" width="84" alt="NullxAnime"></p>
+<p align="center"><img src="assets/icon-192.png" width="84" alt="Neurem"></p>
 
-# NullxAnime
+# Neurem
 
-A sleek, fast **anime + manga** hub. No account required and no ads added by NullxAnime; third-party players may contain ads or tracking. It's a static site (plain ES modules, **no build step**) that runs on GitHub Pages.
+A sleek, fast **anime + manga** hub. No account required and no ads added by Neurem; third-party players may contain ads or tracking. It's a static site (plain ES modules, **no build step**) that runs on GitHub Pages.
 
-**Live:** https://inkflow-gab.github.io/NullxAnime/ (after the first deploy — see [Deploy](#deploy))
+**Live:** https://nuerem.github.io/neurem/ (after the first deploy — see [Deploy](#deploy))
 
 ## Features
 
@@ -12,7 +12,7 @@ A sleek, fast **anime + manga** hub. No account required and no ads added by Nul
 | --- | --- |
 | **Anime** | Hero carousel, a **Top 10 ranking** right under it (trending / most popular / top rated / this season), **New releases** (episodes that just aired, linking straight to the episode), **New series**, **Airing soon** and **Upcoming anime with premiere dates**, plus airing / seasonal / top-rated rails, full search + filters (genre, format, status, season, year, sort), detail pages with episodes, characters, relations, recommendations, tags, staff. Data: [AniList](https://anilist.co). |
 | **Watch** | No-setup Instant play, Aniweeb, SupaPlay, AniEmbed and Movies Nexus episode-player embeds, with audio and server choices. Servers slide left/right with dedicated arrows and the episode strip jumps across a series; an **up next** card previews the following episode. A compact **free sources** panel links official services. The public-domain / CC [Internet Archive](https://archive.org) library is also available. Providers control playback, ads and availability. |
-| **Free streaming** | A searchable directory of legal free places to watch: ad-supported streamers (Crunchyroll's free rotation, Tubi, Pluto TV, Roku Channel, Plex, RetroCrush, Bilibili, iQIYI), official studio/distributor YouTube channels (Muse Asia, Ani-One Asia, AnimeLog), library-card services (Kanopy, hoopla) and the Internet Archive. Filter by how it stays free, search every source for a title, and find the same strip on anime detail pages, the watch page and empty search results. NullxAnime never proxies or embeds these catalogues. |
+| **Free streaming** | A searchable directory of legal free places to watch: ad-supported streamers (Crunchyroll's free rotation, Tubi, Pluto TV, Roku Channel, Plex, RetroCrush, Bilibili, iQIYI), official studio/distributor YouTube channels (Muse Asia, Ani-One Asia, AnimeLog), library-card services (Kanopy, hoopla) and the Internet Archive. Filter by how it stays free, search every source for a title, and find the same strip on anime detail pages, the watch page and empty search results. Neurem never proxies or embeds these catalogues. |
 | **Manga** | MangaDex search and reader plus separate Asura, Vortex, Hivetoons and Omega Scans catalogues and vertical readers. MangaDex manga, manhwa and manhua include safe/suggestive ratings by default; adult-rated titles require local 18+ opt-in. Omega is an 18+ source and is hidden until opt-in; source catalogues are separate from MangaDex. |
 | **Tracker** | One list for anime + manga: status, progress, score, history, stats, JSON backup/restore, MyAnimeList/AniList XML export. Lives in `localStorage`. |
 | **Schedule** | Per-day airing calendar in your timezone, "only my list" filter. |
@@ -36,7 +36,7 @@ The [AniPub](https://github.com/AnimePub/AniPub) adapter extracts a video or ifr
 | Library card | Kanopy, hoopla | Free with a participating library card. |
 | Open video | Internet Archive | Public-domain / Creative-Commons video, playable in the built-in player. |
 
-The directory only builds search links — nothing is embedded, scraped or proxied, and NullxAnime does not host any video. Region availability, catalogue changes and in-service ads are controlled by each provider. Edit `js/data/freeStreams.js` to add or reorder services; `js/ui/freeStreams.js` renders the shared strip and `tests/free.mjs` checks the data and carousel helpers.
+The directory only builds search links — nothing is embedded, scraped or proxied, and Neurem does not host any video. Region availability, catalogue changes and in-service ads are controlled by each provider. Edit `js/data/freeStreams.js` to add or reorder services; `js/ui/freeStreams.js` renders the shared strip and `tests/free.mjs` checks the data and carousel helpers.
 
 Both integrations depend on third-party services and were not tested against live providers in this environment. See [docs/PROVIDERS.md](docs/PROVIDERS.md) for deployment, licensing, and limitations.
 
@@ -94,7 +94,7 @@ Omega Scans, Vortex Scans and Hivetoons use their public JSON APIs and direct im
 
 The optional adult setting enables MangaDex adult ratings and Omega's catalogue only after the viewer self-attests they are 18 or older; it is off by default and is not age verification. Turn it off again in Settings. The source controls content and availability.
 
-Aniweeb and the new alternate players are sandboxed against popup and top-level navigation; Instant play offers an optional popup-protection toggle because its provider has refused sandboxed embeds. This may stop new tabs or redirects but **does not remove in-player ads**, and enabling it may break playback. NullxAnime cannot block all ads or browser checks inside a cross-origin player.
+Aniweeb and the new alternate players are sandboxed against popup and top-level navigation; Instant play offers an optional popup-protection toggle because its provider has refused sandboxed embeds. This may stop new tabs or redirects but **does not remove in-player ads**, and enabling it may break playback. Neurem cannot block all ads or browser checks inside a cross-origin player.
 
 ### Finding chapters and seasons
 The manga home combines a first page of recently updated titles from Asura, Vortex and MangaDex when each is reachable. Open a title, select a provider, confirm the matching title, and choose an unlocked chapter. Search with another spelling if necessary. Results are not a complete catalogue and provider access can vary by browser or region. Hivetoons is experimental; MangaFire is unavailable because the public services tested did not provide working browser-accessible chapter images. No provider website is embedded.

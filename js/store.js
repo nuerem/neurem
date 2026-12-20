@@ -191,13 +191,13 @@ export function clearSearches() { searches = []; write('searches', searches); }
 /* ---------------- Backup ------------------------------------------------------------- */
 const BACKUP_KEYS = ['settings', 'library', 'history', 'marks', 'positions', 'mylinks', 'searches', 'prefs'];
 export function exportAll() {
-  const data = { app: 'NullxAnime', version: 1, exportedAt: new Date().toISOString() };
+  const data = { app: 'Neurem', version: 1, exportedAt: new Date().toISOString() };
   for (const k of BACKUP_KEYS) data[k] = read(k, null);
   data.profile = exportProfile();
   return data;
 }
 export function importAll(data, { merge = true } = {}) {
-  if (!data || data.app !== 'NullxAnime') throw new Error('This file is not a NullxAnime backup.');
+  if (!data || data.app !== 'Neurem') throw new Error('This file is not a Neurem backup.');
   if (data.settings) { settings = { ...DEFAULT_SETTINGS, ...data.settings, adultManga: false, adultConfirmation: false }; write('settings', settings); applySettings(); }
   if (data.library) { library = merge ? { ...library, ...data.library } : data.library; write('library', library); }
   if (data.history) { history = merge ? [...data.history, ...history].slice(0, 60) : data.history; write('history', history); }

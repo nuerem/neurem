@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import worker from '../manga-gateway/worker.js';
-const origin = 'https://inkflow-gab.github.io';
+const origin = 'https://nuerem.github.io';
 const run = (path, init = {}) => worker.fetch(new Request(`https://gateway.test${path}`, { headers: { Origin: origin, Cookie: 'secret=never-forward' }, ...init }));
 const originalFetch = globalThis.fetch;
 let calls = [];

@@ -1,6 +1,6 @@
 // Restricted, credential-free JSON relay for public Asura/Vortex endpoints.
 // Deploy separately; GitHub Pages cannot execute server-side code.
-const ORIGINS = new Set(['https://inkflow-gab.github.io']);
+const ORIGINS = new Set(['https://nuerem.github.io']);
 const TARGETS = {
   asura: 'https://api.asurascans.com/api',
   vortex: 'https://api.vortexscans.org',

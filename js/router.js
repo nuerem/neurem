@@ -50,7 +50,7 @@ export const go = (to, { replace = false } = {}) => {
 };
 export const reload = () => resolve(true);
 
-export function setTitle(t) { document.title = t ? `${t} · NullxAnime` : 'NullxAnime — Anime & Manga, sleek and simple'; }
+export function setTitle(t) { document.title = t ? `${t} · Neurem` : 'Neurem — Anime & Manga, sleek and simple'; }
 
 async function resolve(force = false) {
   const { path, query } = parseHash();

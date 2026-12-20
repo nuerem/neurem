@@ -26,7 +26,7 @@ try {
   await Promise.all(candidates.map(async ([name, src], index) => {
     const page = await browser.newPage();
     try {
-      const probe = `https://inkflow-gab.github.io/__nx_adult_probe_${index}__`;
+      const probe = `https://nuerem.github.io/__nx_adult_probe_${index}__`;
       const isMegaPlay = name === 'MegaPlay'; // Matches its existing opt-out sandbox default.
       const sandbox = isMegaPlay ? '' : 'sandbox="allow-scripts allow-same-origin allow-forms allow-presentation"';
       await page.setRequestInterception(true);

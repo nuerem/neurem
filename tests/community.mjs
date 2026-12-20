@@ -10,7 +10,7 @@ assert.equal(extraEmbed('supaplay', 154587, 2, 'sub'), 'https://supaplay.fun/str
 assert.equal(extraEmbed('aniembed', 154587, 2, 'dub'), 'https://aniembed.se/e/154587/2?lang=dub');
 assert.equal(extraEmbed('nexus', 154587, 2, 'sub'), 'https://www.moviesnexus.fun/anime/154587/2/sub');
 assert.equal(extraEmbed('megavid', 154587, 2, 'dub'), 'https://megavid.buzz/ani/154587/2/dub');
-assert.equal(extraEmbed('shonen', 154587, 2, 'sub', 'https://inkflow-gab.github.io'), 'https://shonen.to/embed/anilist/154587/2?language=sub&parentOrigin=https%3A%2F%2Finkflow-gab.github.io');
+assert.equal(extraEmbed('shonen', 154587, 2, 'sub', 'https://nuerem.github.io'), 'https://shonen.to/embed/anilist/154587/2?language=sub&parentOrigin=https%3A%2F%2Fnuerem.github.io');
 assert.throws(() => extraEmbed('shonen', 1, 1, 'sub', 'https://evil.test/path'));
 assert.throws(() => extraEmbed('shonen', 1, 1, 'sub', 'javascript:alert(1)'));
 for (const args of [['other', 1, 1], ['supaplay', '../1', 1], ['nexus', 1, -1], ['aniembed', 1, 1, 'raw']]) assert.throws(() => extraEmbed(...args));

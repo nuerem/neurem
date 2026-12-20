@@ -7,7 +7,7 @@ let browser;
 try {
   browser = await puppeteer.launch({ executablePath: await chromium.executablePath(), headless: 'shell', args: [...chromium.args, '--no-sandbox', '--autoplay-policy=no-user-gesture-required'] });
   const page = await browser.newPage();
-  const probeUrl = 'https://inkflow-gab.github.io/__nullx_live_probe__';
+  const probeUrl = 'https://nuerem.github.io/__neurem_live_probe__';
   await page.setRequestInterception(true);
   page.on('request', (request) => {
     if (request.url() === probeUrl) return request.respond({ status: 200, contentType: 'text/html', body: '<!doctype html><iframe src="https://megaplay.buzz/stream/ani/154587/1/sub" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin" style="width:1000px;height:600px"></iframe>' });

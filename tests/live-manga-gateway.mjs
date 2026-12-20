@@ -3,7 +3,7 @@
 import puppeteer from 'puppeteer-core';
 import chromium from '@sparticuz/chromium';
 const BASE = 'https://nullxanime-manga-gateway.gabtestmails.workers.dev';
-const PROBE = 'https://inkflow-gab.github.io/__nx_gateway_probe__';
+const PROBE = 'https://nuerem.github.io/__nx_gateway_probe__';
 const note = (level, text) => console.log(`::${level}::${text.replace(/%/g, '%25').replace(/\r/g, '%0D').replace(/\n/g, '%0A')}`);
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 let browser;
@@ -13,7 +13,7 @@ try {
   await page.setRequestInterception(true);
   page.on('request', (req) => req.url() === PROBE ? req.respond({ status: 200, contentType: 'text/html', body: '<!doctype html><title>Gateway probe</title>' }) : req.continue());
   await page.goto(PROBE, { waitUntil: 'domcontentloaded', timeout: 15000 });
-  if (await page.evaluate(() => location.origin) !== 'https://inkflow-gab.github.io') throw new Error('Unexpected probe origin');
+  if (await page.evaluate(() => location.origin) !== 'https://nuerem.github.io') throw new Error('Unexpected probe origin');
   const get = (path) => page.evaluate(async (url) => {
     const res = await fetch(url, { credentials: 'omit', headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(18000) });
     if (!res.ok) { const text = (await res.text()).slice(0, 200); throw new Error(`HTTP ${res.status}: ${text}`); }

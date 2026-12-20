@@ -349,7 +349,7 @@ export default async function watch(ctx) {
   function kitsuneView(preferredProvider = '') {
     if (!PROVIDER_ENDPOINTS.kitsuneApi) {
       placeholder('film', 'MKissa is unavailable', 'The MKissa server is not connected yet. Use Instant play or another available source.');
-      render(panel, html`<div class="notice" role="status">MKissa needs a server operated by NullxAnime; there is no link for you to enter. <button class="btn sm" id="use-instant">Use Instant play</button></div>`);
+      render(panel, html`<div class="notice" role="status">MKissa needs a server operated by Neurem; there is no link for you to enter. <button class="btn sm" id="use-instant">Use Instant play</button></div>`);
       $('#use-instant', panel)?.addEventListener('click', () => select(tabs.find((tab) => tab.id === 'instant') || defaultTab));
       return;
     }

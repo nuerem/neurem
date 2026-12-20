@@ -7,7 +7,7 @@ const players = [
   ['AniEmbed', 'https://aniembed.se/e/154587/1?lang=sub'],
   ['Movies Nexus', 'https://www.moviesnexus.fun/anime/154587/1/sub'],
   ['MegaVid', 'https://megavid.buzz/ani/154587/1/sub'],
-  ['Shonen', 'https://shonen.to/embed/anilist/154587/1?language=sub&parentOrigin=https%3A%2F%2Finkflow-gab.github.io'],
+  ['Shonen', 'https://shonen.to/embed/anilist/154587/1?language=sub&parentOrigin=https%3A%2F%2Fnuerem.github.io'],
   ['VidNest', 'https://vidnest.fun/anime/154587/1/sub'],
   ['Zokoanime', 'https://zokoanime.video/stream/anilist/154587/1/sub?autoplay=0'],
 ];
@@ -18,7 +18,7 @@ try {
   await Promise.all(players.map(async ([name, src], i) => {
     const page = await browser.newPage();
     try {
-      const probe = `https://inkflow-gab.github.io/__nx_extra_${i}__`;
+      const probe = `https://nuerem.github.io/__nx_extra_${i}__`;
       await page.setRequestInterception(true);
       page.on('request', (req) => req.url() === probe ? req.respond({ status: 200, contentType: 'text/html', body: `<!doctype html><iframe src="${src}" sandbox="allow-scripts allow-same-origin allow-forms allow-presentation" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin" style="width:1000px;height:600px"></iframe>` }) : req.continue());
       await page.goto(probe, { waitUntil: 'domcontentloaded', timeout: 20000 });

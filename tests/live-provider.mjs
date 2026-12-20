@@ -1,6 +1,6 @@
 // Non-blocking network diagnostic. A reachable page is not proof of playable media.
 const url = 'https://megaplay.buzz/stream/ani/154587/1/sub';
-const origin = 'https://inkflow-gab.github.io';
+const origin = 'https://nuerem.github.io';
 const annotate = (level, text) => console.log(`::${level}::${text.replace(/%/g, '%25').replace(/\r/g, '%0D').replace(/\n/g, '%0A')}`);
 try {
   const response = await fetch(url, {

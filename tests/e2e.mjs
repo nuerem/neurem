@@ -920,7 +920,7 @@ try {
   check('backup import never enables adult mode', await (async () => {
     return page.evaluate(async () => {
       const store = await import('./js/store.js');
-      store.importAll({ app: 'NullxAnime', settings: { adultManga: true, adultConfirmation: true } });
+      store.importAll({ app: 'Neurem', settings: { adultManga: true, adultConfirmation: true } });
       return !store.getSettings().adultManga && !store.getSettings().adultConfirmation && !document.querySelector('[data-nav="adult"]');
     });
   })());

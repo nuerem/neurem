@@ -30,7 +30,7 @@ export function showUpdateWindow({ force = false } = {}) {
     </svg>
   </div><section class="update-window" role="dialog" aria-modal="true" aria-labelledby="update-title" aria-describedby="update-intro">
     <div class="update-effects" aria-hidden="true"><span></span><i></i></div>
-    <div class="update-topline" aria-hidden="true"><span>NULLX / SYSTEM</span><span>● &nbsp;ONLINE</span></div>
+    <div class="update-topline" aria-hidden="true"><span>NEUREM / SYSTEM</span><span>● &nbsp;ONLINE</span></div>
     <div class="update-sigil" aria-hidden="true"><img src="assets/icon-192.png" alt=""><span>✦</span></div>
     <div class="update-ornament" aria-hidden="true">◆ &nbsp; SYSTEM MESSAGE &nbsp; ◆</div>
     <h2 id="update-title" data-glitch="UPDATE COMPLETE">UPDATE COMPLETE</h2>
@@ -39,7 +39,7 @@ export function showUpdateWindow({ force = false } = {}) {
     <div class="update-log-label" aria-hidden="true"><span>RELEASE LOG</span><span>NEW DATA ACQUIRED</span></div>
     <ul class="update-changes">${RELEASE.changes.map((change) => html`<li>${change}</li>`)}</ul>
     <button class="update-ok" type="button"><span>Continue exploring</span><span aria-hidden="true">›</span></button>
-    <div class="update-foot" aria-hidden="true"><span>◆ &nbsp; NULLXANIME</span><span>STATUS: UPDATED</span></div>
+    <div class="update-foot" aria-hidden="true"><span>◆ &nbsp; NEUREM</span><span>STATUS: UPDATED</span></div>
   </section>`.toString();
   $('#overlay-root').appendChild(el);
   const button = $('.update-ok', el);

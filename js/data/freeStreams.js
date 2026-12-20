@@ -1,7 +1,7 @@
 // Free, legal places to watch anime.
 //
 // Every entry points at an official ad-supported service, a public broadcaster,
-// a library-funded catalogue or an official YouTube upload — NullxAnime never
+// a library-funded catalogue or an official YouTube upload — Neurem never
 // hosts video and never scrapes these sites. Links open the service's own search
 // page for the title the viewer was already looking at.
 //

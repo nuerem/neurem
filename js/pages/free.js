@@ -37,7 +37,7 @@ export default async function free(ctx) {
 
   ctx.render(html`<div class="container page free-page">
     <div class="search-head"><div><h1 class="page-title">Watch anime <span class="grad">free</span></h1>
-      <p class="muted">Legal, official and open sources in one place. NullxAnime hosts no video — each service controls its catalogue, region limits and ads.</p></div></div>
+      <p class="muted">Legal, official and open sources in one place. Neurem hosts no video — each service controls its catalogue, region limits and ads.</p></div></div>
     <form class="filter-bar free-search" id="f">
       <div class="filter-search">${icon('search')}<input class="input" id="q" value="${q}" placeholder="Search free services for a title…" aria-label="Search free services"></div>
       <button class="btn primary">${icon('search')} Find free sources</button>

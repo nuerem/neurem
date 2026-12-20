@@ -24,5 +24,5 @@ export function serve(port = 8080) {
 }
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const port = Number(process.argv[2]) || 8080;
-  serve(port).then(() => console.log(`NullxAnime dev server → http://localhost:${port}`));
+  serve(port).then(() => console.log(`Neurem dev server → http://localhost:${port}`));
 }

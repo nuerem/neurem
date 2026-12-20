@@ -1,7 +1,7 @@
 // “Where to watch free” — a horizontal strip of legal, free streaming services.
 //
 // The strip lists only search links to each service. Nothing is embedded, nothing
-// is scraped: opening a link leaves NullxAnime and the service decides what it can
+// is scraped: opening a link leaves Neurem and the service decides what it can
 // show in the viewer's region.
 
 import { html, $ } from '../util.js';

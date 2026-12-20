@@ -4,7 +4,7 @@ import { icon } from '../ui/icons.js';
 export default async function about(ctx) {
   ctx.setTitle('About');
   ctx.render(html`<div class="container page narrow prose">
-    <h1 class="page-title">About NullxAnime</h1>
+    <h1 class="page-title">About Neurem</h1>
     <p class="lead">A sleek, fast anime &amp; manga hub. External deployments may have their own policies and requirements. Your list lives in your own browser.</p>
 
     <h2>What it does</h2>
@@ -28,9 +28,9 @@ export default async function about(ctx) {
     </ul>
 
     <h2>Privacy</h2>
-    <p>NullxAnime has no analytics or account. Third-party players and external deployments may use cookies or analytics. Your list, history and settings are stored in your browser’s local storage. Requests go directly from your browser to AniList, MangaDex, the Internet Archive, the selected third-party player when watching, Asura, Vortex, Hivetoons or Omega when using their respective catalogues and readers, and any community deployment configured by the site operator.</p>
+    <p>Neurem has no analytics or account. Third-party players and external deployments may use cookies or analytics. Your list, history and settings are stored in your browser’s local storage. Requests go directly from your browser to AniList, MangaDex, the Internet Archive, the selected third-party player when watching, Asura, Vortex, Hivetoons or Omega when using their respective catalogues and readers, and any community deployment configured by the site operator.</p>
 
     <h2>Copyright</h2>
-    <p>All anime, manga, artwork and trademarks belong to their respective owners. If you are a rights holder and have a concern, please open an issue on the <a href="https://github.com/Inkflow-Gab/NullxAnime" target="_blank" rel="noopener">GitHub repository</a>.</p>
+    <p>All anime, manga, artwork and trademarks belong to their respective owners. If you are a rights holder and have a concern, please open an issue on the <a href="https://github.com/nuerem/neurem" target="_blank" rel="noopener">GitHub repository</a>.</p>
   </div>`);
 }

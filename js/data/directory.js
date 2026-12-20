@@ -4,7 +4,7 @@
 
 export const DIRECTORY = [
   { id: 'track', title: 'Track & database', icon: 'library', blurb: 'Keep a list, rate things, and look up anything.', items: [
-    ['AniList', 'https://anilist.co', 'Anime & manga database with a great tracker. The data behind NullxAnime.', ['anime', 'manga']],
+    ['AniList', 'https://anilist.co', 'Anime & manga database with a great tracker. The data behind Neurem.', ['anime', 'manga']],
     ['MyAnimeList', 'https://myanimelist.net', 'The classic list, rankings, forums and seasonal charts.', ['anime', 'manga']],
     ['Kitsu', 'https://kitsu.app', 'Social tracker with a friendly community.', ['anime', 'manga']],
     ['Simkl', 'https://simkl.com', 'Track anime, shows and movies in one place.', ['anime']],
@@ -43,7 +43,7 @@ export const DIRECTORY = [
     ['VIZ Shonen Jump', 'https://www.viz.com/shonenjump', 'Official, with the latest chapters free.', ['manga']],
     ['WEBTOON', 'https://www.webtoons.com', 'Official webtoons, many free to read.', ['manga']],
     ['Comikey', 'https://comikey.com', 'Licensed manga & webtoons.', ['manga']],
-    ['MangaDex', 'https://mangadex.org', 'Community library that powers NullxAnime’s manga reader.', ['manga']],
+    ['MangaDex', 'https://mangadex.org', 'Community library that powers Neurem’s manga reader.', ['manga']],
     ['Kodansha K Manga', 'https://kmanga.kodansha.com', 'Licensed digital manga.', ['manga']],
     ['BookWalker Global', 'https://global.bookwalker.jp', 'Licensed manga & light novels.', ['manga', 'novel']],
     ['J-Novel Club', 'https://j-novel.club', 'Licensed light novels and manga.', ['novel', 'manga']],

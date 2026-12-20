@@ -78,7 +78,7 @@ export function senshiWatch(base, mal, episode, audio, signal) {
   return json(`${baseUrl(base)}/senshi?${new URLSearchParams({ mal: String(mal), episode: String(episode), audio })}`, signal);
 }
 
-/** Client for NullxAnime's own AnimeGG worker. */
+/** Client for Neurem's own AnimeGG worker. */
 export function animeggSearch(base, query, signal) {
   const q = String(query || '').trim();
   if (q.length < 3 || q.length > 150) throw new Error('Search for 3–150 characters.');

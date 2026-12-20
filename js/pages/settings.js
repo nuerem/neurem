@@ -66,7 +66,7 @@ export default async function settings(ctx) {
       </section>
 
       <section class="glass set-card"><h2>App</h2>
-        <div class="row"><button class="btn" id="install" ${window.__deferredInstall ? '' : 'hidden'}>${icon('download')} Install NullxAnime</button>
+        <div class="row"><button class="btn" id="install" ${window.__deferredInstall ? '' : 'hidden'}>${icon('download')} Install Neurem</button>
           <button class="btn" data-action="shortcuts">${icon('keyboard')} Keyboard shortcuts</button><a class="btn" href="#/about">${icon('info')} About &amp; legal</a></div>
         <p class="muted" style="margin-top:10px;font-size:12.5px">Tip: on phones use “Add to Home Screen” to install it like a native app.</p>
       </section>
@@ -103,14 +103,14 @@ export default async function settings(ctx) {
   });
   on(ctx.el, 'change', '[data-sel]', (e, t) => setSetting(t.dataset.sel, t.value));
   const q = (sel, fn) => ctx.el.addEventListener('click', (e) => { if (e.target.closest(sel)) fn(e); });
-  q('#exp', () => { download(`nullxanime-backup-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(exportAll(), null, 2)); toast('Backup downloaded'); });
+  q('#exp', () => { download(`neurem-backup-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(exportAll(), null, 2)); toast('Backup downloaded'); });
   ctx.el.addEventListener('change', async (e) => {
     if (e.target.id !== 'imp') return;
     try { importAll(JSON.parse(await e.target.files[0].text())); toast('Backup imported'); draw(); } catch (err) { toast(err.message || 'Could not read that file', 'err'); }
   });
   q('#mal', async (e) => {
     const b = e.target.closest('#mal'); b.disabled = true;
-    try { const r = await exportMalXml(); if (!r.exported) { toast('No anime with a MyAnimeList id to export yet', 'err'); } else { download('nullxanime-anime-list.xml', r.xml, 'application/xml'); toast(`Exported ${r.exported} anime${r.skipped ? ` (${r.skipped} skipped)` : ''}`); } }
+    try { const r = await exportMalXml(); if (!r.exported) { toast('No anime with a MyAnimeList id to export yet', 'err'); } else { download('neurem-anime-list.xml', r.xml, 'application/xml'); toast(`Exported ${r.exported} anime${r.skipped ? ` (${r.skipped} skipped)` : ''}`); } }
     catch (err) { toast(err.message, 'err'); }
     b.disabled = false;
   });

@@ -1,5 +1,5 @@
 // Asura's JSON catalogue and chapter endpoints, with an optional JSON relay.
-// The API and its availability can change independently of NullxAnime.
+// The API and its availability can change independently of Neurem.
 import { cached, MIN } from '../cache.js';
 import { sleep } from '../util.js';
 import { mangaJSON } from './mangaTransport.js';

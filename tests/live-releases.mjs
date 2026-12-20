@@ -6,7 +6,7 @@ let browser;
 try {
   browser = await puppeteer.launch({ executablePath: await chromium.executablePath(), headless: 'shell', args: [...chromium.args, '--no-sandbox'] });
   const page = await browser.newPage();
-  const probe = 'https://inkflow-gab.github.io/__nx_releases_probe__';
+  const probe = 'https://nuerem.github.io/__nx_releases_probe__';
   await page.setRequestInterception(true);
   page.on('request', (req) => req.url() === probe ? req.respond({ status: 200, contentType: 'text/html', body: '<!doctype html><title>Release probe</title>' }) : req.continue());
   await page.goto(probe, { waitUntil: 'domcontentloaded', timeout: 15000 });

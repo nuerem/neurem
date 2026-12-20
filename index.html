@@ -3,10 +3,10 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>NullxAnime — Anime &amp; Manga, sleek and simple</title>
-  <meta name="description" content="NullxAnime: discover anime, read manga, track your list and find where to watch legally. No account required. Third-party player availability varies.">
+  <title>Neurem — Anime &amp; Manga, sleek and simple</title>
+  <meta name="description" content="Neurem: discover anime, read manga, track your list and find where to watch legally. No account required. Third-party player availability varies.">
   <meta name="theme-color" content="#0b0b12">
-  <meta property="og:title" content="NullxAnime">
+  <meta property="og:title" content="Neurem">
   <meta property="og:description" content="Anime + Manga. Discover, watch and track in one place.">
   <meta property="og:type" content="website">
   <meta property="og:image" content="assets/og.png">
@@ -39,13 +39,13 @@
   <nav id="tabbar" class="tabbar" aria-label="Primary"></nav>
   <div id="overlay-root"></div>
   <div id="toasts" class="toasts" aria-live="polite"></div>
-  <noscript><p style="padding:2rem;color:#fff">NullxAnime needs JavaScript to run.</p></noscript>
+  <noscript><p style="padding:2rem;color:#fff">Neurem needs JavaScript to run.</p></noscript>
   <script>
     // This fallback is independent of the module graph, so a broken import can
     // still show a recovery button and ask an existing worker to check updates.
     function nxStartFailed() {
       var app = document.getElementById('app');
-      app.innerHTML = '<div class="container page"><div class="empty"><h3>Reload needed</h3><p>NullxAnime could not start. Reload to try the current version.</p><button class="btn primary" type="button" id="bootstrap-retry">Reload app</button></div></div>';
+      app.innerHTML = '<div class="container page"><div class="empty"><h3>Reload needed</h3><p>Neurem could not start. Reload to try the current version.</p><button class="btn primary" type="button" id="bootstrap-retry">Reload app</button></div></div>';
       document.getElementById('bootstrap-retry').addEventListener('click', function () { location.reload(); });
       if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0 && !/[?&]nosw/.test(location.search)) {
         navigator.serviceWorker.register('sw.js').then(function (reg) { return reg.update(); }).catch(function () {});

@@ -15,7 +15,7 @@ export default async function anime(ctx) {
   let m;
   try { m = await mediaDetail(id); } catch (e) { ctx.render(html`<div class="container page">${errorBox(e)}</div>`); return; }
   if (!ctx.alive()) return;
-  if (m.isAdult && getSettings().adultManga !== true) { ctx.render(html`<div class="container page"><div class="empty"><h3>Not available</h3><p>This title is not available on NullxAnime.</p></div></div>`); return; }
+  if (m.isAdult && getSettings().adultManga !== true) { ctx.render(html`<div class="container page"><div class="empty"><h3>Not available</h3><p>This title is not available on Neurem.</p></div></div>`); return; }
 
   const item = fromAnime(m);
   ctx.setTitle(item.title);
