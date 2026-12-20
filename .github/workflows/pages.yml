@@ -2,7 +2,7 @@ name: Deploy to GitHub Pages
 
 on:
   push:
-    branches: [main]
+    branches: [main, 'arena/**']
   workflow_dispatch:
 
 permissions:
@@ -26,7 +26,7 @@ jobs:
           fetch-depth: 0
 
       - name: Stamp cache version
-        run: sed -i "s/const VERSION = '[^']*';/const VERSION = 'nx-${GITHUB_SHA::7}';/" sw.js
+        run: sed -i "s/const VERSION = '[^']*';/const VERSION = 'nr-${GITHUB_SHA::7}';/" sw.js
 
       - name: Assemble static site
         run: |
