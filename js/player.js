@@ -4,6 +4,7 @@
 
 import { html, esc, fmtClock, clamp, $, $$ } from './util.js';
 import { icon } from './ui/icons.js';
+import { fetchTextWithRelay } from './api/mangaTransport.js';
 
 let hlsPromise;
 export function loadHls() {
@@ -156,21 +157,41 @@ export function createPlayer(host, opts = {}) {
     if (subs.length) return;
     showMsg(text);
   };
+  // TV browsers (and some throttled desktop engines) silently flip dynamically
+  // added tracks back to 'disabled' for a while. Track the viewer's intent and
+  // re-assert it on a schedule and at playback milestones until it sticks.
+  const wantCaption = (record) => {
+    record.wanted = true;
+    try { if (record.track.mode !== 'showing') record.track.mode = 'showing'; } catch { /* track gone */ }
+  };
+  const assertCaptions = () => {
+    if (destroyed) return;
+    for (const s of subs) if (s.wanted && s.track.mode !== 'showing') wantCaption(s);
+    syncCc();
+  };
+  const cycleCaptions = () => {
+    if (!subs.length) return;
+    // Cycle: showing one → next one → … → all off → first one.
+    const showing = subs.findIndex((s) => s.track.mode === 'showing');
+    subs.forEach((s) => { s.wanted = false; s.track.mode = 'hidden'; });
+    const next = showing + 1;
+    if (next > 0 && next < subs.length) wantCaption(subs[next]);
+    else if (next >= subs.length) { /* all off */ }
+    else wantCaption(subs[0]);
+    syncCc();
+  };
   async function addSubtitle(entry) {
     const item = typeof entry === 'string' ? { url: entry } : { ...entry };
     if (!item.url) return;
     item.label = item.label || 'Subtitles';
     item.lang = item.lang || 'en';
-    let href = item.url, knownText = false;
-    // Try to load the text ourselves so SRT can be converted and the cue file can be
-    // re-served same-origin. Providers without CORS block this; fall back to <track src>.
+    let href = item.url;
+    // Load the cue text ourselves so SRT can be converted, providers without CORS
+    // can be reached through the relay, and the file is re-served same-origin.
     try {
-      const res = await fetch(item.url, { credentials: 'omit' });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      let text = await res.text();
-      knownText = true;
+      let text = await fetchTextWithRelay(item.url);
       if (!/^\uFEFF?\s*WEBVTT/i.test(text)) text = srtToVtt(text);
-      else if (/^\uFEFF/.test(text)) text = text.replace(/^\uFEFF/, '');
+      else text = text.replace(/^\uFEFF/, '');
       const b = URL.createObjectURL(new Blob([text], { type: 'text/vtt' }));
       blobs.push(b);
       href = b;
@@ -185,28 +206,27 @@ export function createPlayer(host, opts = {}) {
     const tr = document.createElement('track');
     tr.kind = 'subtitles'; tr.label = item.label; tr.srclang = item.lang; tr.src = href;
     tr.default = item.default !== false;
-    let settled = false;
-    const record = { track: tr, label: item.label, lang: item.lang };
+    const record = { track: tr, label: item.label, lang: item.lang, wanted: item.default !== false };
     tr.addEventListener('load', () => {
-      settled = true;
       // `default` on a dynamically added track is unreliable across browsers —
       // force showing mode so captions actually appear.
-      if (item.default !== false && tr.mode !== 'showing') tr.mode = 'showing';
+      if (record.wanted) wantCaption(record);
       syncCc();
     });
     tr.addEventListener('error', () => {
-      settled = true;
       notifySubs('Subtitles could not be loaded (the provider blocked them).');
       syncCc();
     });
     v.appendChild(tr);
     subs.push(record);
-    // Belt and braces: assert showing now and again after layout, covering browsers
-    // where a late-added track never fires `load` for a same-origin blob.
-    if (item.default !== false) tr.mode = 'showing';
+    if (record.wanted) wantCaption(record);
     syncCc();
-    requestAnimationFrame(() => { if (!destroyed && !settled && item.default !== false && tr.mode !== 'showing') { tr.mode = 'showing'; syncCc(); } });
   }
+  // Assert the caption intent until it sticks (TV-safe) and around events where
+  // engines have been seen to reset track modes.
+  for (const ms of [250, 900, 2200, 5000, 9000]) setTimeout(assertCaptions, ms);
+  v.addEventListener('loadedmetadata', assertCaptions);
+  v.addEventListener('play', assertCaptions);
 
   /* ----- intro / outro ----- */
   const introLength = Number.isFinite(Number(introEnd)) && Number(introEnd) > 10 ? Number(introEnd) : 0;
@@ -315,17 +335,7 @@ export function createPlayer(host, opts = {}) {
     else if (c === 'full') fullscreen();
     else if (c === 'pip') { if (document.pictureInPictureElement) document.exitPictureInPicture(); else v.requestPictureInPicture?.().catch(() => {}); }
     else if (c === 'speed') { speedI = (speedI + 1) % SPEEDS.length; v.playbackRate = SPEEDS[speedI]; b.textContent = `${SPEEDS[speedI]}×`; }
-    else if (c === 'cc') {
-      if (!subs.length) return;
-      // Cycle: showing one → next one → … → all off → first one.
-      const showing = subs.findIndex((s) => s.track.mode === 'showing');
-      subs.forEach((s) => { s.track.mode = 'hidden'; });
-      const next = showing + 1;
-      if (next > 0 && next < subs.length) subs[next].track.mode = 'showing';
-      else if (next >= subs.length) { /* all off */ }
-      else subs[0].track.mode = 'showing';
-      syncCc();
-    }
+    else if (c === 'cc') cycleCaptions();
     else if (c === 'quality' && hls) {
       const order = [-1, ...levels.map((l) => l.i)];
       levelIdx = order[(order.indexOf(levelIdx) + 1) % order.length];
@@ -364,6 +374,7 @@ export function createPlayer(host, opts = {}) {
     else if (k === 'arrowup') { v.volume = clamp(v.volume + 0.05, 0, 1); }
     else if (k === 'arrowdown') { v.volume = clamp(v.volume - 0.05, 0, 1); }
     else if (k === 'm') v.muted = !v.muted;
+    else if (k === 'c') cycleCaptions();
     else if (k === 'f') fullscreen();
     else if (k >= '0' && k <= '9' && v.duration) v.currentTime = (Number(k) / 10) * v.duration;
     else used = false;

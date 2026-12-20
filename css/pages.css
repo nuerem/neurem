@@ -192,7 +192,19 @@ html[data-theme="light"] .hero-shade { background: linear-gradient(to right, rgb
 .vp { position: absolute; inset: 0; background: #000; outline: none; user-select: none; -webkit-user-select: none; overflow: hidden; }
 .vp video { width: 100%; height: 100%; background: #000; object-fit: contain; }
 .vp.is-full { position: fixed; z-index: 9999; }
-.vp video::cue { background: rgba(0, 0, 0, .72); font-size: 1.3em; }
+.vp video::cue {
+  background: rgba(8, 6, 20, .78);
+  color: #fff;
+  font-size: 1.35em;
+  line-height: 1.45;
+  text-shadow: 0 2px 3px rgba(0, 0, 0, .9);
+  border-radius: .28em;
+  padding: .18em .5em;
+}
+/* Captions must read from the couch: bigger cues on TV and in fullscreen. */
+html[data-tv-mode="on"] .vp video::cue { font-size: 2em; line-height: 1.5; }
+.vp.is-full video::cue { font-size: 1.75em; }
+html[data-tv-mode="on"] .vp.is-full video::cue { font-size: 2.25em; }
 .vp-center { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; }
 .vp-bigplay { pointer-events: auto; width: 76px; height: 76px; border-radius: 50%; display: grid; place-items: center; background: linear-gradient(120deg, var(--accent), var(--accent-2)); color: #fff; box-shadow: 0 10px 40px rgba(var(--accent-rgb), .55); transition: transform .2s; }
 .vp-bigplay:hover { transform: scale(1.08); } .vp-bigplay svg { width: 34px; height: 34px; margin-left: 4px; }
@@ -801,3 +813,86 @@ html[data-theme="light"] .free-card .free-actions .btn.ghost { background: rgba(
 .episode-strip, .server-slider { min-width: 0; max-width: 100%; }
 .ep-strip-track, .server-slider .source-tabs { min-width: 0; max-width: 100%; }
 @media (max-width: 1100px) { .watch { grid-template-columns: minmax(0, 1fr); } }
+
+/* ==========================================================================
+   S-tier elevation pass — additive: later rules win, structure untouched.
+   ========================================================================== */
+
+/* Player chrome: deeper glass, luminous accents. */
+.vp-controls {
+  padding: 46px 16px 12px;
+  background: linear-gradient(to top, rgba(4, 3, 12, .92), rgba(4, 3, 12, .45) 55%, transparent);
+}
+.vp-row button { border-radius: 10px; }
+.vp-row button:hover { background: rgba(var(--accent-rgb), .35); }
+.vp-row button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.vp-row .vp-txt.on { text-shadow: 0 0 12px rgba(var(--accent-rgb), .8); }
+.vp input[type="range"]::-webkit-slider-thumb { box-shadow: 0 0 0 4px rgba(var(--accent-rgb), .4), 0 0 14px rgba(var(--accent-rgb), .6); }
+.vp-skip, .vp-unmute, .next-countdown {
+  border: 1px solid rgba(var(--accent-rgb), .45);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, .5), 0 0 22px rgba(var(--accent-rgb), .25);
+}
+.vp-skip:hover, .vp-unmute:hover { background: linear-gradient(120deg, rgba(var(--accent-rgb), .95), rgba(236, 72, 153, .85)); }
+
+/* Hero: cinematic title glow and refined dots. */
+.hero-title { text-shadow: 0 4px 30px rgba(0, 0, 0, .55), 0 0 80px rgba(var(--accent-rgb), .35); }
+.hero-dots button.on { box-shadow: 0 0 12px rgba(var(--accent-rgb), .8); }
+.hero-content .btn.primary { box-shadow: 0 12px 36px rgba(var(--accent-rgb), .5); }
+
+/* Watch stage glows like a screen in a dark room. */
+.stage-wrap { box-shadow: var(--shadow), 0 0 60px rgba(var(--accent-rgb), .12); }
+.watch-side {
+  background: var(--surface-glass);
+  backdrop-filter: blur(16px) saturate(150%); -webkit-backdrop-filter: blur(16px) saturate(150%);
+  border: 1px solid var(--line-2); border-radius: var(--radius-lg);
+  box-shadow: var(--shadow);
+}
+html[data-performance="on"] .watch-side { backdrop-filter: none; -webkit-backdrop-filter: none; }
+.ep-row.current { box-shadow: inset 0 0 24px rgba(var(--accent-rgb), .18); }
+
+/* Manga reading room header. */
+.manga-welcome h1 {
+  background: linear-gradient(115deg, var(--text) 30%, #cdb6ff 60%, var(--accent-2) 100%);
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+}
+.mhero {
+  border: 1px solid rgba(var(--accent-rgb), .35);
+  box-shadow: 0 24px 70px rgba(0, 0, 0, .5), 0 0 50px rgba(var(--accent-rgb), .14);
+}
+.mhero-cover { border: 1px solid rgba(255, 255, 255, .25); }
+
+/* Detail poster floats with an accent halo. */
+.detail-poster img { box-shadow: 0 20px 60px rgba(0, 0, 0, .6), 0 0 40px rgba(var(--accent-rgb), .18); }
+
+/* Cards and rows: soft accent halo on hover. */
+.ep:hover, .ch:hover, .lib-item:hover, .dir-card:hover, .sched-row:hover, .lib-card:hover {
+  box-shadow: 0 12px 28px rgba(0, 0, 0, .3), 0 0 20px rgba(var(--accent-rgb), .12);
+}
+.stat { position: relative; overflow: hidden; }
+.stat::after {
+  content: ""; position: absolute; inset: 0; pointer-events: none;
+  background: radial-gradient(120px 60px at 90% 0%, rgba(var(--accent-rgb), .16), transparent);
+}
+
+/* Settings and reader chrome as glass slabs. */
+.set-card {
+  background:
+    linear-gradient(var(--surface), var(--surface)) padding-box,
+    linear-gradient(140deg, rgba(var(--accent-rgb), .3), rgba(255, 255, 255, .05) 45%, transparent) border-box;
+  border: 1px solid transparent; border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-sm);
+}
+html[data-performance="on"] .set-card { background: var(--surface); border: 1px solid var(--line); }
+.reader-end {
+  background:
+    linear-gradient(var(--surface), var(--surface)) padding-box,
+    linear-gradient(140deg, rgba(var(--accent-rgb), .4), rgba(255, 255, 255, .06) 45%, transparent) border-box;
+  border: 1px solid transparent;
+}
+.reader-count { border-color: rgba(var(--accent-rgb), .4); box-shadow: 0 8px 22px rgba(0, 0, 0, .4); }
+
+/* Quick tiles and schedule days pick up the same halo language. */
+.tile:hover { box-shadow: 0 14px 30px rgba(0, 0, 0, .3), 0 0 22px rgba(var(--accent-rgb), .14); }
+.day { background: var(--surface-glass); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); }
+html[data-performance="on"] .day { backdrop-filter: none; -webkit-backdrop-filter: none; background: var(--surface); }
+.day.on { box-shadow: 0 10px 28px rgba(var(--accent-rgb), .5); }
