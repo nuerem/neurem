@@ -17,19 +17,31 @@ export function pageStep(track) {
 /**
  * Scroll a track to `left`. Some engines silently ignore smooth programmatic
  * scrolling (older TVs, throttled pages) — if the position did not move at all
- * shortly after, snap there directly so the control never feels dead.
+ * shortly after, snap there with an instant scroll so the control never feels
+ * dead. The snap avoids the `scrollLeft` setter, which smooth `scroll-behavior`
+ * can animate (and then abandon) on the same engines.
  */
 function scrollTrackTo(track, left) {
   const start = track.scrollLeft;
   const target = Math.max(0, left);
+  const snap = () => {
+    try {
+      track.scrollTo({ left: target, behavior: 'instant' });
+      // Some engines do not emit `scroll` for programmatic jumps; fire it so
+      // slider arrows re-sync instead of staying stale after a snap.
+      track.dispatchEvent(new Event('scroll'));
+    } catch {
+      try { track.scrollLeft = target; track.dispatchEvent(new Event('scroll')); } catch { /* detached */ }
+    }
+  };
   try {
     track.scrollTo({ left: target, behavior: 'smooth' });
   } catch {
-    track.scrollLeft = target;
+    snap();
     return;
   }
   setTimeout(() => {
-    try { if (track.scrollLeft === start && target !== start) track.scrollLeft = target; } catch { /* detached */ }
+    try { if (track.scrollLeft === start && target !== start) snap(); } catch { /* detached */ }
   }, 350);
 }
 

@@ -162,14 +162,15 @@ try {
   check('new release opens an accessible violet status window and traps keyboard focus', await (async () => {
     await visit('/', '#update-notice');
     await page.keyboard.press('Tab');
-    return await page.$eval('#update-notice', (el) => {
+    return await page.$eval('#update-notice', async (el) => {
+      const { RELEASE } = await import('./js/data/release.js');
       const dialog = el.querySelector('[role="dialog"]'), button = el.querySelector('.update-ok');
       const bg = getComputedStyle(dialog).backgroundColor;
       // Read against the release notes the page actually shipped, so this test
       // keeps working when only the curated notes change.
       const text = dialog.textContent;
-      return dialog.getAttribute('aria-modal') === 'true' && text.includes('Sliders, free streams and a richer look') &&
-        text.includes('TV-remote friendly sliders') && document.activeElement === button && bg.startsWith('rgba(22, 12, 48,');
+      return dialog.getAttribute('aria-modal') === 'true' && text.includes(RELEASE.title) &&
+        RELEASE.changes.some((change) => text.includes(change.slice(0, 24))) && document.activeElement === button && bg.startsWith('rgba(22, 12, 48,');
     });
   })());
   check('system window animates and respects reduced motion', await (async () => {
