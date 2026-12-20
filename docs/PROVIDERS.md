@@ -83,9 +83,11 @@ Omega Scans, Vortex Scans and Hivetoons have separate clients in `js/api/scans.j
 
 Aniweeb and configured third-party mirrors run in sandboxed iframes without popup or top-navigation permissions. Instant play has an opt-in sandbox because the provider may refuse to play in one. Sandboxing can prevent popup windows and parent-page redirects; it cannot inspect or block ads, redirects within the frame, tracking, or embedded ad media. A third-party player or browser may still fail. No provider security challenges are automatically bypassed.
 
-### Optional Asura / Vortex JSON gateway
+### Provider connection fallbacks (and optional JSON gateway)
 
-The reader can fall back to `manga-gateway/worker.js` after a direct public API request fails, using the separately deployed Worker configured in `js/config.js`. A static GitHub Pages site cannot run it itself. The relay is only used when a direct request fails; it may also be blocked by a provider.
+The reader first requests each provider directly. When a provider blocks cross-origin reads (or rate-limits this device), the client automatically retries through public CORS relays (`api.allorigins.win`, then `r.jina.ai`) before giving up — so catalogues and chapters work from a plain GitHub Pages deployment with no extra infrastructure. Caption files use the same fallback so subtitles load even when a provider blocks them.
+
+The operator may additionally deploy `manga-gateway/worker.js` as a trusted relay: when configured in `js/config.js`, it is tried before the public relays. A static GitHub Pages site cannot run it itself; the relay is only used when a direct request fails, and it may also be blocked by a provider.
 
 To operate or replace it, the site operator needs a separate Cloudflare Workers deployment. Review the provider's terms and access restrictions, deploy `manga-gateway/wrangler.toml` using an authenticated operator account, set `mangaGateway` in `js/config.js` to the resulting HTTPS worker base, then redeploy Pages. The end user never enters an endpoint or credentials. Only the existing Pages origin is allowed in `manga-gateway/worker.js`; change that allowlist deliberately if hosting elsewhere. Never commit credentials.
 

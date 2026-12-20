@@ -1,13 +1,13 @@
 // Pages stamps the deployed commit as the unique release ID.
 export const RELEASE = Object.freeze({
-  id: '2026-12-neurem',
-  title: 'Neurem — reliable playback',
+  id: '2026-12-neurem-2',
+  title: 'Neurem — manga that works, TV captions, a new look',
   changes: [
-    'Rebranded to Neurem with a fresh identity and updated app shell.',
-    'Enhanced Instant play: loads the provider’s own subtitle tracks, intro/outro markers and raw stream when available, with the embedded player as fallback.',
-    'Auto-play, auto-skip intro and a “Skip intro” button (S) in the built-in player — all under Settings → Watching.',
-    'Captions now load reliably for SRT and WebVTT sources, with a clear notice when a provider blocks them.',
-    'Server tabs gained an unresponsive-server watchdog with one-tap switching, restored VidNest and Zokoanime, and honest labels for servers that rarely work.',
-    'Auto-next shows a short, cancellable countdown instead of jumping silently, and starts at the outro when one is known.',
+    'Reading is back: manga catalogues now load through automatic connection fallbacks wherever you are.',
+    'MangaDex, Asura and the scan catalogues retry through relays when a provider blocks your browser or region.',
+    'Captions reach the screen on TVs: bigger, high-contrast cues and loading that survives TV browser quirks.',
+    'Press C anytime to cycle subtitles — and the CC button now keeps your choice locked in.',
+    'A full design pass: astral-glass surfaces, cinematic player chrome and a richer reading room.',
+    'Connection diagnostics in the Manga page show exactly what your device can reach.',
   ],
 });

@@ -5,6 +5,7 @@
 import { cached, MIN, HOUR } from '../cache.js';
 import { qs, sleep, requestTimeout } from '../util.js';
 import { getSettings } from '../store.js';
+import { relayJSON } from './mangaTransport.js';
 
 const API = 'https://api.mangadex.org';
 const COVERS = 'https://uploads.mangadex.org/covers';
@@ -13,24 +14,33 @@ const ADULT_RATINGS = ['erotica', 'pornographic'];
 export const mangaRatings = (adultOnly = false) => getSettings().adultManga === true ? (adultOnly ? ADULT_RATINGS.slice() : [...SAFE_RATINGS, ...ADULT_RATINGS]) : SAFE_RATINGS.slice();
 
 let lastAt = 0;
+// MangaDex runs an edge bot-challenge and blocks some regions; when the direct
+// request cannot yield JSON, retry through the public CORS relay chain.
+async function challengeFallback(url) {
+  try { return await relayJSON(url, { timeout: 15000 }); }
+  catch { throw new Error('MangaDex could not be reached in this browser or region.'); }
+}
 async function call(path, params = {}, attempt = 0) {
   const wait = lastAt + 220 - Date.now(); // stay far below the 5 req/s limit
   lastAt = Date.now() + Math.max(0, wait);
   if (wait > 0) await sleep(wait);
   const q = qs(params);
+  const url = `${API}${path}${q ? `?${q}` : ''}`;
   let res;
-  try { res = await fetch(`${API}${path}${q ? `?${q}` : ''}`, { headers: { Accept: 'application/json' }, signal: requestTimeout(15000) }); }
-  catch { throw new Error('MangaDex could not be reached in this browser or region.'); }
+  try { res = await fetch(url, { headers: { Accept: 'application/json' }, signal: requestTimeout(15000) }); }
+  catch { return challengeFallback(url); }
   if (res.status === 429 && attempt < 2) {
     await sleep(((Number(res.headers.get('Retry-After')) || 3) + 0.5) * 1000);
     return call(path, params, attempt + 1);
   }
   if (!res.ok) {
+    if ([403, 503].includes(res.status) && attempt < 1) return challengeFallback(url);
     let msg = `MangaDex error ${res.status}`;
     try { const j = await res.json(); if (j.errors?.[0]?.detail) msg = j.errors[0].detail; } catch {}
     throw new Error(msg);
   }
-  return res.json();
+  try { return await res.json(); }
+  catch { return challengeFallback(url); } // the challenge page answers 200 with HTML
 }
 
 /* ---------- Normalisers ---------------------------------------------------------- */
