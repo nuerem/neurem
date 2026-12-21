@@ -896,3 +896,115 @@ html[data-performance="on"] .set-card { background: var(--surface); border: 1px 
 .day { background: var(--surface-glass); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); }
 html[data-performance="on"] .day { backdrop-filter: none; -webkit-backdrop-filter: none; background: var(--surface); }
 .day.on { box-shadow: 0 10px 28px rgba(var(--accent-rgb), .5); }
+
+/* ==========================================================================
+   Interface & menus pass — disclosure panels, sidebars, chrome.
+   ========================================================================== */
+
+/* ----- Disclosure panels (help, diagnostics, reader tools) ------------------- */
+#tv-playback-help, .comic-diagnostic {
+  border: 1px solid var(--line); border-radius: var(--radius);
+  background: rgba(255, 255, 255, .035); overflow: hidden;
+}
+html[data-theme="light"] #tv-playback-help, html[data-theme="light"] .comic-diagnostic { background: rgba(255, 255, 255, .55); }
+#tv-playback-help summary, .comic-diagnostic summary {
+  cursor: pointer; list-style: none; display: flex; align-items: center; gap: 10px;
+  padding: 13px 16px; font-weight: 700; font-size: 13.5px; color: var(--text-2);
+  transition: color .18s, background .18s;
+}
+#tv-playback-help summary::-webkit-details-marker, .comic-diagnostic summary::-webkit-details-marker { display: none; }
+#tv-playback-help summary::after, .comic-diagnostic summary::after {
+  content: ""; margin-left: auto; width: 8px; height: 8px;
+  border-right: 2px solid var(--muted); border-bottom: 2px solid var(--muted);
+  transform: rotate(45deg); transition: transform .22s var(--ease);
+}
+#tv-playback-help[open] summary::after, .comic-diagnostic[open] summary::after { transform: rotate(225deg); }
+#tv-playback-help summary:hover, .comic-diagnostic summary:hover { color: var(--text); background: rgba(var(--accent-rgb), .08); }
+#tv-playback-help > *:not(summary), .comic-diagnostic > *:not(summary) {
+  margin: 0 16px 14px; font-size: 13.5px; line-height: 1.65; color: var(--text-2);
+}
+#tv-playback-help p + p { margin-top: 8px; }
+.comic-check-list {
+  display: grid; gap: 6px; margin: 10px 0 2px !important; padding: 0 !important;
+  list-style: none; font-size: 12.5px;
+}
+.comic-check-list li {
+  display: flex; justify-content: space-between; gap: 12px; align-items: center;
+  padding: 8px 11px; border-radius: 10px;
+  background: rgba(255, 255, 255, .04); border: 1px solid var(--line);
+}
+html[data-theme="light"] .comic-check-list li { background: rgba(255, 255, 255, .7); }
+.comic-check-list b { font-variant-numeric: tabular-nums; font-size: 12px; }
+
+/* Reader tools flyout. */
+.reader-tools summary {
+  display: flex; align-items: center; gap: 8px;
+  background: rgba(20, 18, 32, .88); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+  border-color: rgba(var(--accent-rgb), .35);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, .45);
+  transition: border-color .2s, box-shadow .2s;
+}
+.reader-tools summary:hover { border-color: rgba(var(--accent-rgb), .7); box-shadow: 0 10px 28px rgba(0, 0, 0, .45), 0 0 18px rgba(var(--accent-rgb), .25); }
+.reader-tools-panel {
+  background:
+    linear-gradient(rgba(23, 23, 34, .97), rgba(23, 23, 34, .97)) padding-box,
+    linear-gradient(150deg, rgba(var(--accent-rgb), .5), rgba(255, 255, 255, .1) 45%, transparent) border-box;
+  border: 1px solid transparent;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, .6), 0 0 30px rgba(var(--accent-rgb), .18);
+  animation: menu-rise .22s var(--ease) both;
+}
+@keyframes menu-rise { from { opacity: 0; transform: translateY(10px) scale(.98); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .reader-tools-panel { animation: none; } }
+html.reduce-motion .reader-tools-panel { animation: none; }
+
+/* ----- Watch sidebar ---------------------------------------------------------- */
+.watch-side .side-head {
+  align-items: baseline; border-bottom: 1px solid var(--line);
+  padding-bottom: 12px; margin: 0 6px;
+}
+.watch-side .side-head b { font-family: var(--font-display); letter-spacing: .05em; font-size: 13px; text-transform: uppercase; }
+.ep-list { scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--accent) 30%, var(--surface-3)) transparent; }
+.ep-list::-webkit-scrollbar { width: 8px; }
+.ep-list::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--accent) 30%, var(--surface-3)); border-radius: 8px; }
+.ep-row .n { font-variant-numeric: tabular-nums; }
+
+/* ----- Topbar chrome ----------------------------------------------------------- */
+.search-trigger { transition: border-color .2s, background .2s, box-shadow .2s; }
+.search-trigger:focus-within {
+  border-color: rgba(var(--accent-rgb), .65); color: var(--text-2);
+  box-shadow: 0 0 0 3px rgba(var(--accent-rgb), .22), 0 8px 22px rgba(0, 0, 0, .25);
+}
+.icon-btn { border: 1px solid transparent; }
+.icon-btn:hover { border-color: var(--line-2); }
+.icon-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.profile-nav {
+  border-color: rgba(var(--accent-rgb), .35) !important;
+  background: linear-gradient(140deg, rgba(var(--accent-rgb), .22), rgba(236, 72, 153, .1));
+  overflow: hidden;
+}
+.profile-nav:hover { box-shadow: 0 6px 18px rgba(var(--accent-rgb), .3); }
+
+/* ----- Footer ------------------------------------------------------------------- */
+.footer {
+  position: relative;
+  background: linear-gradient(180deg, transparent, rgba(var(--accent-rgb), .05));
+}
+.footer::before {
+  content: ""; position: absolute; top: -1px; left: 0; right: 0; height: 1px;
+  background: linear-gradient(90deg, transparent, rgba(var(--accent-rgb), .5), rgba(236, 72, 153, .3), transparent);
+}
+.footer h4 { display: flex; align-items: center; gap: 8px; }
+.footer h4::before { content: "✦"; color: var(--accent); font-size: 9px; }
+.footer a { transition: color .18s; }
+.footer a:hover { text-decoration: underline; text-underline-offset: 3px; }
+.footer .fine { color: var(--muted); }
+
+/* ----- Page headers & misc -------------------------------------------------------- */
+.page-title .grad, .grad { filter: drop-shadow(0 4px 22px rgba(var(--accent-rgb), .35)); }
+.section-head h2 { line-height: 1.18; }
+.link-btn { display: inline-flex; align-items: center; gap: 6px; }
+.link-btn:hover { text-decoration: underline; text-underline-offset: 3px; }
+.icon-btn.sm:hover { border-color: rgba(var(--accent-rgb), .5); color: var(--text); }
+.tabbar a.active svg { filter: drop-shadow(0 3px 10px rgba(var(--accent-rgb), .6)); }
+.day small { letter-spacing: .08em; }
+select option { font-weight: 600; }
