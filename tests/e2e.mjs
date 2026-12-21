@@ -468,56 +468,66 @@ try {
     }
     return true;
   })());
+  check('watch source tabs support keyboard navigation', await (async () => {
+    await page.focus('#tabs [role="tab"][aria-selected="true"]'); await page.keyboard.press('End');
+    return (await page.$eval('#tabs [data-src="library"]', (e) => e.getAttribute('aria-selected'))) === 'true';
+  })());
+  let playerProblems = [];
   check('new open-source players: VidLink, 4Animo, VidNest · Pahe, AniLink, Ani.pm and BabaStream', await (async () => {
     await visit('/watch/1000/1', '#tabs [data-src]');
     const ids = await page.$$eval('#tabs [data-src]', (tabs) => tabs.map((tab) => tab.dataset.src));
     const wanted = ['vidlink', 'fouranimo', 'vidnest_pahe', 'anilink', 'anipm', 'babastream'];
-    if (!wanted.every((id) => ids.includes(id)) || ids.slice(0, 4).join(',') !== 'instant,supaplay,megavid,aniweeb') return false;
+    if (!wanted.every((id) => ids.includes(id))) playerProblems.push(`missing tabs: ${wanted.filter((id) => !ids.includes(id)).join(',')} in [${ids.join(',')}]`);
+    if (ids.slice(0, 4).join(',') !== 'instant,supaplay,megavid,aniweeb') playerProblems.push(`baseline tabs changed: [${ids.slice(0, 4).join(',')}]`);
     // VidLink: MAL-keyed, sandboxed, Sub/Dub/Hindi.
     await page.$eval('[data-src="vidlink"]', (e) => e.click());
     await page.waitForSelector('#stage iframe');
     const vl = await page.$eval('#stage iframe', (f) => { const u = new URL(f.src); return { host: u.hostname, path: u.pathname, fallback: u.searchParams.get('fallback'), next: u.searchParams.get('nextbutton'), color: u.searchParams.get('primaryColor'), sandbox: f.getAttribute('sandbox') || '' }; });
-    if (vl.host !== 'vidlink.pro' || vl.path !== '/anime/5000/1/sub' || vl.fallback !== 'true' || vl.next !== 'true' || !/^[0-9a-f]{6}$/.test(vl.color || '') || !vl.sandbox.includes('allow-scripts') || vl.sandbox.includes('allow-popups')) return false;
+    if (vl.host !== 'vidlink.pro' || vl.path !== '/anime/5000/1/sub' || vl.fallback !== 'true' || vl.next !== 'true' || !/^[0-9a-f]{6}$/.test(vl.color || '') || !vl.sandbox.includes('allow-scripts') || vl.sandbox.includes('allow-popups')) playerProblems.push(`vidlink: ${JSON.stringify(vl)}`);
     await page.$eval('[data-vidlink-audio="hindi"]', (e) => e.click());
     const vlHindi = await page.$eval('#stage iframe', (f) => new URL(f.src).pathname === '/anime/5000/1/hindi');
     const vlHash = await page.evaluate(() => location.hash);
-    if (!vlHindi || !vlHash.includes('?src=vidlink')) return false;
+    if (!vlHindi || !vlHash.includes('?src=vidlink')) playerProblems.push(`vidlink hindi/hash: ${vlHindi} ${vlHash}`);
     // 4Animo embed (no worker configured in this run).
     await page.$eval('[data-src="fouranimo"]', (e) => e.click());
     await page.waitForSelector('#stage iframe');
     const four = await page.$eval('#stage iframe', (f) => { const u = new URL(f.src); return { host: u.hostname, path: u.pathname, sandbox: f.getAttribute('sandbox') || '' }; });
-    if (four.host !== 'cdn.4animo.xyz' || four.path !== '/embed/ani/1000/1/sub' || !four.sandbox) return false;
+    if (four.host !== 'cdn.4animo.xyz' || four.path !== '/embed/ani/1000/1/sub' || !four.sandbox) playerProblems.push(`fouranimo: ${JSON.stringify(four)}`);
     // VidNest · Pahe and AniLink.
     await page.$eval('[data-src="vidnest_pahe"]', (e) => e.click());
     const vp = await page.$eval('#stage iframe', (f) => new URL(f.src).hostname + new URL(f.src).pathname);
     await page.$eval('[data-src="anilink"]', (e) => e.click());
-    const al = await page.$eval('#stage iframe', (f) => { const u = new URL(f.src); return u.hostname + u.pathname + u.search; });
-    if (vp !== 'vidnest.fun/animepahe/1000/1/sub' || al !== 'anilink.cc/watch/1000/1?variant=sub') return false;
+    const al = await page.$eval('#stage iframe', (f) => { const u = new URL(f.src); return { base: u.hostname + u.pathname, variant: u.searchParams.get('variant'), autoplay: u.searchParams.get('autoplay') }; });
+    if (vp !== 'vidnest.fun/animepahe/1000/1/sub' || al.base !== 'anilink.cc/watch/1000/1' || al.variant !== 'sub' || al.autoplay !== '1') playerProblems.push(`vidnest_pahe/anilink: ${vp} ${JSON.stringify(al)}`);
     // Ani.pm: unsandboxed by default, hardsub toggle, opt-in protection + retry.
     await page.$eval('[data-src="anipm"]', (e) => e.click());
     await page.waitForSelector('#stage iframe');
     const pm = await page.$eval('#stage iframe', (f) => ({ src: f.src, sandbox: f.hasAttribute('sandbox') }));
-    if (pm.src !== 'https://ani.pm/embed/ani/1000/1/sub' || pm.sandbox) return false;
+    if (pm.src !== 'https://ani.pm/embed/ani/1000/1/sub' || pm.sandbox) playerProblems.push(`anipm initial: ${JSON.stringify(pm)}`);
     await page.$eval('[data-anipm-hardsub]', (e) => e.click());
     const pmHard = await page.$eval('#stage iframe', (f) => f.src === 'https://ani.pm/embed/ani/1000/1/sub?hardsub=1');
+    if (!pmHard) playerProblems.push(`anipm hardsub: ${await page.$eval('#stage iframe', (f) => f.src)}`);
     await page.$eval('[data-anipm-protect]', (e) => e.click());
     const pmWarn = await page.$eval('#player-notice', (e) => e.textContent.includes('sandboxed'));
     const pmSandboxed = await page.$eval('#stage iframe', (f) => (f.getAttribute('sandbox') || '').includes('allow-scripts'));
-    if (!pmHard || !pmWarn || !pmSandboxed) return false;
+    if (!pmWarn || !pmSandboxed) playerProblems.push(`anipm protect: warn=${pmWarn} sandbox=${pmSandboxed}`);
     await page.$eval('[data-allow-anipm]', (e) => e.click());
     const pmReset = await page.$eval('#stage iframe', (f) => !f.hasAttribute('sandbox'));
     await page.$eval('[data-anipm-audio="dub"]', (e) => e.click());
     const pmDub = await page.$eval('#stage iframe', (f) => new URL(f.src).pathname === '/embed/ani/1000/1/dub');
-    if (!pmReset || !pmDub) return false;
+    if (!pmReset || !pmDub) playerProblems.push(`anipm reset/dub: reset=${pmReset} dub=${pmDub} src=${await page.$eval('#stage iframe', (f) => f.src)}`);
     // BabaStream: MAL-keyed, sandboxed, audio choice.
     await page.$eval('[data-src="babastream"]', (e) => e.click());
     await page.waitForSelector('#stage iframe');
     const baba = await page.$eval('#stage iframe', (f) => { const u = new URL(f.src); return { host: u.hostname, path: u.pathname, sandbox: f.getAttribute('sandbox') || '' }; });
-    if (baba.host !== 'babastream.top' || baba.path !== '/embed/5000/1/sub' || !baba.sandbox) return false;
+    if (baba.host !== 'babastream.top' || baba.path !== '/embed/5000/1/sub' || !baba.sandbox) playerProblems.push(`babastream: ${JSON.stringify(baba)}`);
     await page.$eval('[data-baba-audio="dub"]', (e) => e.click());
     const babaDub = await page.$eval('#stage iframe', (f) => new URL(f.src).pathname === '/embed/5000/1/dub');
-    return babaDub && await page.evaluate(() => location.hash.includes('?src=babastream'));
-  })());
+    const babaHash = await page.evaluate(() => location.hash);
+    if (!babaDub || !babaHash.includes('?src=babastream')) playerProblems.push(`babastream dub/hash: ${babaDub} ${babaHash} src=${await page.$eval('#stage iframe', (f) => f.src)}`);
+    return playerProblems.length === 0;
+  })(), playerProblems.join(' | '));
+  let companionDetail = '';
   check('AniZip episode card and AniSkip timings enrich the watch page', await (async () => {
     await visit('/watch/1000/1', '#ep-overview');
     await page.waitForSelector('#ep-overview .ep-meta-card', { timeout: 6000 });
@@ -525,9 +535,12 @@ try {
     const overview = await page.$eval('#ep-overview .ep-meta-card', (el) => el.textContent);
     const upNext = await page.$eval('#up-next .up-next-copy small', (el) => el.textContent);
     const nextTitle = await page.$eval('.ep-row[data-ep="2"] .t', (el) => el.textContent);
+    const pill = await text('#aniskip-pill');
+    companionDetail = JSON.stringify({ overview, upNext, nextTitle, pill });
+    // AniZip fills the overview card; AniList's official episode titles keep precedence on rows and up-next.
     return overview.includes('The Journey Begins') && overview.includes('Mock episode one synopsis from AniZip') && overview.includes('24 min')
-      && overview.includes('2023-09-29') && (await text('#aniskip-pill')).includes('OP/ED') && upNext === 'Second Steps' && nextTitle === 'Second Steps';
-  })());
+      && overview.includes('2023-09-29') && pill.includes('OP/ED') && upNext === 'Chapter title 2' && nextTitle === 'Chapter title 2';
+  })(), companionDetail);
   check('theater mode hides the episode side rail and keeps a persisted toggle', await (async () => {
     await visit('/watch/1000/1', '#theater-toggle');
     const before = await page.$eval('.watch-side', (el) => getComputedStyle(el).display !== 'none');
@@ -596,10 +609,6 @@ try {
     await page.waitForFunction(() => !document.querySelector('[data-col-card="Comfort Watch"]'), { timeout: 4000 });
     const cleaned = await page.evaluate(async () => { const s = await import('./js/store.js'); s.removeEntry('anime', '777777'); return !s.collectionsForItem('anime:777777').length && !Object.hasOwn(s.getCollections(), 'Comfort Watch'); });
     return cleaned;
-  })());
-  check('watch source tabs support keyboard navigation', await (async () => {
-    await page.focus('#tabs [role="tab"][aria-selected="true"]'); await page.keyboard.press('End');
-    return (await page.$eval('#tabs [data-src="library"]', (e) => e.getAttribute('aria-selected'))) === 'true';
   })());
   mockProviderEndpoints = true;
   await visit('/watch/1000/1', '#stage iframe');

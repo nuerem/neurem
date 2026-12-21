@@ -114,8 +114,11 @@ export default async function library(ctx) {
     const input = $('#col-name', form);
     const name = input.value.trim();
     if (!name) { input.focus(); return; }
-    if (!createCollection(name)) { toast('That collection already exists', 'err'); return; }
+    if (getCollections()[name]) { toast('That collection already exists', 'err'); return; }
+    // Blur first so the collections redraw is not skipped while the field is focused.
     input.value = '';
+    input.blur();
+    createCollection(name);
     toast(`Collection “${name}” created`);
   });
   on(ctx.el, 'click', '[data-col-del]', (ev, button) => { blurFilter(); deleteCollection(button.dataset.colDel); toast('Collection deleted'); });
