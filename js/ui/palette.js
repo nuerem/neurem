@@ -1,12 +1,13 @@
-// Command-palette style search (Ctrl/Cmd+K or "/"). Searches anime (AniList) or manga (MangaDex) as you type.
+// Command-palette style search (Ctrl/Cmd+K or "/"). Searches anime (AniList), manga (MangaDex), or jumps to trace.moe visual scene finder.
 
 import { html, render, $, $$, debounce, hashQuery } from '../util.js';
 import { icon } from './icons.js';
-import { titleOf, fromAnime, fromManga, PLACEHOLDER } from './components.js';
+import { fromAnime, fromManga, PLACEHOLDER } from './components.js';
 import { searchMedia } from '../api/anilist.js';
 import { listManga } from '../api/mangadex.js';
 import { getSearches, pushSearch, clearSearches, getSettings } from '../store.js';
 import { go } from '../router.js';
+import { openSceneSearch } from './sceneSearch.js';
 
 let open = false;
 let type = 'anime';
@@ -26,6 +27,7 @@ export function openPalette(initialType) {
   el.className = 'scrim'; el.id = 'palette';
   el.innerHTML = html`<div class="modal palette" role="dialog" aria-modal="true" aria-label="Search">
     <div class="palette-top">${icon('search')}<input id="pal-input" type="search" autocomplete="off" spellcheck="false" placeholder="Search anime or manga…" aria-label="Search">
+      <button type="button" class="btn sm ghost" id="pal-scene" title="Search by screenshot (trace.moe)">${icon('camera')} Scene</button>
       <div class="seg" id="pal-seg"><button data-t="anime">Anime</button><button data-t="manga">Manga</button></div></div>
     <div class="palette-list" id="pal-list"></div>
     <div class="pal-foot"><span><span class="kbd">↑</span> <span class="kbd">↓</span> navigate · <span class="kbd">Enter</span> open · <span class="kbd">Esc</span> close</span><span>Full results: type then press Enter</span></div>
@@ -42,7 +44,7 @@ export function openPalette(initialType) {
     const recent = getSearches();
     render(list, recent.length ? html`<div class="popover-head muted" style="padding:6px 10px;font-size:12px;display:flex;justify-content:space-between"><span>RECENT</span><button data-clear style="color:var(--muted)">Clear</button></div>
       ${recent.map((r) => html`<div class="pal-item" data-q="${r}">${icon('clock')}<div class="t">${r}</div></div>`)}`
-      : html`<div class="empty" style="padding:34px 10px"><p>Type to search. Try “Frieren”, “One Piece” or “Solo Leveling”.</p></div>`);
+      : html`<div class="empty" style="padding:34px 10px"><p>Type to search. Try “Frieren”, “One Piece” or “Solo Leveling” — or tap <b>Scene</b> to match a screenshot.</p></div>`);
   };
   const draw = () => {
     if (!results.length) return;
@@ -92,6 +94,7 @@ export function openPalette(initialType) {
   document.addEventListener('keydown', onKey, true);
   el.addEventListener('mousedown', (e) => { if (e.target === el) close(); });
   el.addEventListener('click', (e) => {
+    if (e.target.closest('#pal-scene')) { close(); openSceneSearch(); return; }
     const seg = e.target.closest('#pal-seg button');
     if (seg) { type = seg.dataset.t; paint(); schedule(); input.focus(); return; }
     if (e.target.closest('[data-clear]')) { clearSearches(); drawIdle(); return; }

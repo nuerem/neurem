@@ -1,23 +1,54 @@
 {
   "name": "Neurem",
   "short_name": "Neurem",
-  "description": "Anime and manga discovery, tracking and reading. No account required; third-party players may contain ads.",
+  "description": "Obsidian Cinema for anime and manga: open-source streaming providers, scene finder, manga readers, local tracking. No account required; third-party players may contain ads.",
   "start_url": "./#/",
   "scope": "./",
   "display": "standalone",
-  "background_color": "#0b0b12",
-  "theme_color": "#0b0b12",
+  "background_color": "#06060c",
+  "theme_color": "#06060c",
   "orientation": "any",
-  "categories": ["entertainment"],
+  "categories": [
+    "entertainment"
+  ],
   "icons": [
-    { "src": "assets/icon-192.png", "sizes": "192x192", "type": "image/png" },
-    { "src": "assets/icon-512.png", "sizes": "512x512", "type": "image/png" },
-    { "src": "assets/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+    {
+      "src": "assets/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "assets/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    },
+    {
+      "src": "assets/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
   ],
   "shortcuts": [
-    { "name": "Anime", "url": "./#/" },
-    { "name": "Manga", "url": "./#/manga" },
-    { "name": "My Library", "url": "./#/library" },
-    { "name": "Schedule", "url": "./#/schedule" }
+    {
+      "name": "Anime",
+      "url": "./#/"
+    },
+    {
+      "name": "Manga",
+      "url": "./#/manga"
+    },
+    {
+      "name": "Free streaming",
+      "url": "./#/free"
+    },
+    {
+      "name": "My Library",
+      "url": "./#/library"
+    },
+    {
+      "name": "Schedule",
+      "url": "./#/schedule"
+    }
   ]
 }

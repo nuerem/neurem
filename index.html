@@ -3,19 +3,27 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>Neurem — Anime &amp; Manga, sleek and simple</title>
-  <meta name="description" content="Neurem: discover anime, read manga, track your list and find where to watch legally. No account required. Third-party player availability varies.">
-  <meta name="theme-color" content="#0b0b12">
-  <meta property="og:title" content="Neurem">
-  <meta property="og:description" content="Anime + Manga. Discover, watch and track in one place.">
+  <title>Neurem — Obsidian Cinema for anime &amp; manga</title>
+  <meta name="description" content="Neurem is Obsidian Cinema for anime and manga: discover, stream and read from open-source providers, find any anime by screenshot with trace.moe, skip intros with AniSkip, keep local notes and collections. No account required.">
+  <meta name="theme-color" content="#06060c">
+  <meta name="color-scheme" content="dark light">
+  <meta property="og:title" content="Neurem — Obsidian Cinema for anime &amp; manga">
+  <meta property="og:site_name" content="Neurem">
+  <meta property="og:url" content="https://nuerem.github.io/neurem/">
+  <meta property="og:description" content="Anime + manga in one obsidian-dark cinema: open-source streaming providers, scene finder, intro skipping, notes, captions studio and manga readers.">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:image" content="assets/og.png">
   <meta property="og:type" content="website">
   <meta property="og:image" content="assets/og.png">
   <meta name="referrer" content="strict-origin-when-cross-origin">
-  <link rel="icon" href="assets/icon-192.png" type="image/png">
+  <link rel="icon" href="assets/logo.svg" type="image/svg+xml">
+  <link rel="icon" href="assets/icon-192.png" type="image/png" sizes="192x192">
   <link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="preconnect" href="https://graphql.anilist.co" crossorigin>
   <link rel="preconnect" href="https://api.mangadex.org" crossorigin>
+  <link rel="preconnect" href="https://api.ani.zip" crossorigin>
+  <link rel="preload" href="assets/fonts/Cinzel.ttf" as="font" type="font/ttf" crossorigin>
   <link rel="stylesheet" href="css/base.css">
   <link rel="stylesheet" href="css/components.css">
   <link rel="stylesheet" href="css/pages.css">
@@ -28,6 +36,8 @@
       if (s.accent) r.dataset.accent = s.accent;
       if (s.tvMode) r.dataset.tvMode = 'on';
       if (s.reduceMotion) r.classList.add('reduce-motion');
+      if (s.captionSize) r.dataset.captionSize = s.captionSize;
+      if (s.captionBg) r.dataset.captionBg = s.captionBg;
     } catch (e) {}
   </script>
 </head>

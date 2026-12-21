@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { KITSUNE_PROVIDERS, publicMediaUrl, kitsuneEpisodes, kitsuneChoices, kitsuneWatch, kitsuneStreams, kitsuneProxy } from '../js/api/kitsune.js';
+import { KITSUNE_PROVIDERS, ANIVEXA_PROVIDERS, publicMediaUrl, kitsuneEpisodes, kitsuneChoices, kitsuneWatch, kitsuneStreams, kitsuneProxy, anivexaEpisodes, anivexaWatch, anivexaChoices, anivexaStreams } from '../js/api/kitsune.js';
 assert.equal(KITSUNE_PROVIDERS.length, 12);
 const providers = Object.fromEntries(KITSUNE_PROVIDERS.map((p) => [p, { episodes: { sub: [{ id: `watch/${p}/154587/sub/${p}-1`, number: 1 }], dub: [] } }]));
 assert.equal(kitsuneChoices({ providers }, 154587, 1, 'sub').length, 12);
@@ -27,6 +27,45 @@ try {
   assert.deepEqual(calls, ['https://api.example/api/episodes/154587', 'https://api.example/api/watch/aniwaves/154587/sub/aniwaves-1']);
 } finally { globalThis.fetch = oldFetch; }
 console.log('Kitsune provider API client checks passed');
+
+// Anivexa-API adapter: 14 providers, episode choices, watch paths and multi-subtitle streams.
+assert.equal(ANIVEXA_PROVIDERS.length, 14);
+for (const p of ['anihq', 'pahenime', 'animesalt', 'animeheaven', 'mmani', 'anizone', 'anipm']) assert.ok(ANIVEXA_PROVIDERS.includes(p));
+const axProviders = Object.fromEntries(ANIVEXA_PROVIDERS.map((p) => [p, { episodes: { sub: [{ id: `watch/${p}/154587/sub/${p}-2`, number: 2 }], dub: [] } }]));
+assert.equal(anivexaChoices({ providers: axProviders }, 154587, 2, 'sub').length, 14);
+assert.equal(anivexaChoices({ providers: axProviders }, 154587, 3, 'sub').length, 0);
+assert.throws(() => anivexaWatch('https://api.example/api', 'watch/anihq/../sub/anihq-1'));
+assert.throws(() => anivexaWatch('https://api.example/api', 'watch/evil/154587/sub/evil-1'));
+assert.throws(() => anivexaEpisodes('https://api.example/api', 0));
+assert.throws(() => anivexaEpisodes('https://api.example/api', 154587, undefined, '../admin'));
+const axStreams = anivexaStreams({ streams: [
+  { url: 'https://cdn.example/master.m3u8', type: 'hls', server: 'AniHQ', quality: '1080p', subtitles: [
+    { url: 'https://cdn.example/en.vtt', label: 'English' },
+    { url: 'https://cdn.example/fr.vtt', label: 'French', lang: 'fr' },
+    { url: 'http://127.0.0.1/evil.vtt', label: 'Bad' },
+    { url: 'https://cdn.example/en.vtt', label: 'English duplicate' },
+  ] },
+  { url: 'https://cdn.example/file.mp4', type: 'mp4', server: 'AniHQ', quality: '720p' },
+  { url: 'https://cdn.example/player', type: 'embed', server: 'Embed' },
+  { url: 'http://localhost/secret.mp4', type: 'mp4' },
+] });
+assert.equal(axStreams.length, 3);
+assert.equal(axStreams[0].subtitle, 'https://cdn.example/en.vtt');
+assert.deepEqual(axStreams[0].subtitles.map((t) => t.lang), ['en', 'fr']);
+assert.deepEqual(axStreams.map((s) => s.format), ['hls', 'video', 'embed']);
+const axFetch = globalThis.fetch;
+const axCalls = [];
+globalThis.fetch = async (url) => { axCalls.push(url); return new Response(JSON.stringify({ providers: axProviders })); };
+try {
+  await anivexaEpisodes('https://api.example/api', 154587);
+  await anivexaEpisodes('https://api.example/api', 154587, undefined, 'anihq');
+  await anivexaWatch('https://api.example/api', 'watch/anihq/154587/sub/anihq-2');
+  assert.deepEqual(axCalls, [
+    'https://api.example/api/episodes/154587',
+    'https://api.example/api/episodes/anihq/154587',
+    'https://api.example/api/watch/anihq/154587/sub/anihq-2',
+  ]);
+} finally { globalThis.fetch = axFetch; }
 
 // Upstream MKissa returns sources, not streams; preserve extraction and mirror metadata.
 const mkissa = kitsuneStreams({ streams: [], sources: [

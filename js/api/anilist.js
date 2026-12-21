@@ -167,6 +167,26 @@ export function mediaByIds(ids) {
   });
 }
 
+/** Resolve MyAnimeList IDs to AniList media entries (used for MAL XML imports). */
+export function mediaByMalIds(malIds) {
+  const list = [...new Set(malIds.map(Number).filter((n) => Number.isSafeInteger(n) && n > 0))].slice(0, 50).sort((a, b) => a - b);
+  if (!list.length) return Promise.resolve([]);
+  return cached(`al:mal:${list.join(',')}`, 30 * MIN, async () => {
+    const d = await gql(`query ($ids: [Int]) { Page(perPage: 50) { media(idMal_in: $ids, type: ANIME) { ${CARD} } } }`, { ids: list });
+    return d.Page?.media || [];
+  });
+}
+
+/** Personalized anime recommendations derived from a list of genres. */
+export function recommendationsByGenres(genres = []) {
+  const clean = genres.filter(Boolean).slice(0, 3);
+  if (!clean.length) return Promise.resolve([]);
+  return cached(`al:for-you:${clean.join(',')}`, 20 * MIN, async () => {
+    const d = await gql(`query ($genres: [String]) { Page(page: 1, perPage: 20) { media(type: ANIME, genre_in: $genres, sort: SCORE_DESC, isAdult: false, popularity_greater: 15000) { ${CARD} } } }`, { genres: clean });
+    return d.Page?.media || [];
+  });
+}
+
 /* ---------- Fresh episodes, new premieres, upcoming ----------------------------------- */
 const MINI = `id type format status episodes duration season seasonYear averageScore popularity isAdult genres
   title { romaji english native } coverImage { extraLarge large color } bannerImage startDate { year month day }

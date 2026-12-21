@@ -33,14 +33,25 @@ export const DEFAULT_SETTINGS = {
   readerDataSaver: false,
   autoNext: true,
   autoSkipIntro: false,
-  introLength: 90,         // seconds; the skip-intro pill ends here
+  aniskipEnabled: true,
+  introLength: 90,         // seconds; fallback when provider/AniSkip lack markers
+  captionSize: 'normal',   // small | normal | large | cinema
+  captionBg: 'soft',       // soft | solid | clear
+  theaterMode: false,
   instantAudio: 'sub',
   instantServer: 1,        // provider-side server number for Instant play
   instantPopupProtection: false, // opt-in: MegaPlay may refuse sandboxed playback
   aniweebAudio: 'sub',
   extraAudio: 'sub',
+  vidlinkAudio: 'sub',
+  anipmAudio: 'sub',
+  anipmHardsub: false,
+  anipmPopupProtection: false,
+  babastreamAudio: 'sub',
   aniweebServer: 1,
   kitsuneAudio: 'sub',
+  anivexaAudio: 'sub',
+  hianimeAudio: 'sub',
   autoplay: true,
   reduceMotion: false,
   performanceMode: 'auto', // auto | on | off
@@ -61,19 +72,19 @@ export function applySettings() {
   const r = document.documentElement;
   r.dataset.theme = settings.theme;
   r.dataset.accent = settings.accent;
+  r.dataset.captionSize = settings.captionSize || 'normal';
+  r.dataset.captionBg = settings.captionBg || 'soft';
   const device = currentDevice();
   r.dataset.device = device;
   const lightweight = settings.performanceMode === 'on' || (settings.performanceMode !== 'off' && useLightweightEffects({ device, memory: navigator.deviceMemory, saveData: navigator.connection?.saveData }));
   r.dataset.performance = lightweight ? 'on' : 'off';
   r.dataset.tvMode = (settings.tvMode == null ? device === 'tv' : settings.tvMode === true) ? 'on' : 'off';
   r.classList.toggle('reduce-motion', !!settings.reduceMotion);
-  const tc = { dark: '#0b0b12', oled: '#000000', light: '#f4f4fa' }[settings.theme] || '#0b0b12';
+  const tc = { dark: '#06060c', oled: '#000000', light: '#f4f4fa' }[settings.theme] || '#06060c';
   document.querySelector('meta[name="theme-color"]')?.setAttribute('content', tc);
 }
 
 /* ---------------- Remembered browse preferences ------------------------------ */
-// Small per-feature memory (last sort, last filters) so returning to Browse keeps
-// the viewer's choices. Deliberately separate from Settings, which users back up.
 let prefs = read('prefs', {});
 export const getPref = (key, fallback = null) => (key in prefs ? prefs[key] : fallback);
 export function setPref(key, value) {
@@ -83,7 +94,7 @@ export function setPref(key, value) {
 }
 
 /* ---------------- Library (the tracker) --------------------------------------- */
-// entry = { type: 'anime'|'manga', id, title, cover, status, progress, total, score, notes, format, addedAt, updatedAt }
+// entry = { type: 'anime'|'manga', id, title, cover, status, progress, total, score, notes, format, genres, addedAt, updatedAt }
 export const STATUSES = ['current', 'planning', 'completed', 'paused', 'dropped'];
 export const statusLabel = (status, type) => ({
   current: type === 'manga' ? 'Reading' : 'Watching',
@@ -119,8 +130,42 @@ export function removeEntry(type, id) {
   emit('library', { type, id, entry: null });
 }
 
+/* ---------------- Custom Collections ----------------------------------------- */
+// collections = { "Favorites": ["anime:154587", ...], ... }
+let collections = read('collections', { Favorites: [], 'Rewatch Queue': [] });
+export const getCollections = () => collections;
+export function createCollection(name) {
+  const clean = String(name || '').trim().slice(0, 40);
+  if (!clean || collections[clean]) return false;
+  collections = { ...collections, [clean]: [] };
+  write('collections', collections);
+  emit('collections', { name: clean });
+  return true;
+}
+export function deleteCollection(name) {
+  if (!collections[name]) return;
+  const copy = { ...collections };
+  delete copy[name];
+  collections = copy;
+  write('collections', collections);
+  emit('collections', { name });
+}
+export function toggleCollectionItem(name, key) {
+  if (!collections[name]) return false;
+  const list = Array.isArray(collections[name]) ? [...collections[name]] : [];
+  const idx = list.indexOf(key);
+  const added = idx < 0;
+  if (added) list.push(key); else list.splice(idx, 1);
+  collections = { ...collections, [name]: list };
+  write('collections', collections);
+  emit('collections', { name, key, added });
+  return added;
+}
+export function collectionsForItem(key) {
+  return Object.entries(collections).filter(([, list]) => Array.isArray(list) && list.includes(key)).map(([name]) => name);
+}
+
 /* ---------------- Watch / read history ------------------------------------------ */
-// item = { type, id, title, cover, ep|chapterId, label, at, pos, dur }
 let history = read('history', []);
 export const getHistory = (type) => history.filter((h) => (!type || h.type === type) && visibleEntry(h));
 export function pushHistory(item) {
@@ -172,13 +217,22 @@ export function setPos(key, pos, dur) {
   write('positions', positions);
 }
 
-/* ---------------- "My links": per-episode personal sources ------------------------ */
+/* ---------------- "My links" & Episode Notes ------------------------------------ */
 let myLinks = read('mylinks', {});
 export const getMyLink = (id, ep) => myLinks[`${id}:${ep}`] || null;
 export function setMyLink(id, ep, data) {
   if (data) myLinks[`${id}:${ep}`] = data; else delete myLinks[`${id}:${ep}`];
   write('mylinks', myLinks);
   emit('mylinks', { id, ep });
+}
+
+let notes = read('notes', {});
+export const getNote = (id, ep) => notes[`${id}:${ep}`] || '';
+export function setNote(id, ep, text) {
+  const clean = String(text || '').trim().slice(0, 1000);
+  if (clean) notes[`${id}:${ep}`] = clean; else delete notes[`${id}:${ep}`];
+  write('notes', notes);
+  emit('notes', { id, ep });
 }
 
 /* ---------------- Search history --------------------------------------------------- */
@@ -192,7 +246,7 @@ export function pushSearch(q) {
 export function clearSearches() { searches = []; write('searches', searches); }
 
 /* ---------------- Backup ------------------------------------------------------------- */
-const BACKUP_KEYS = ['settings', 'library', 'history', 'marks', 'positions', 'mylinks', 'searches', 'prefs'];
+const BACKUP_KEYS = ['settings', 'library', 'history', 'marks', 'positions', 'mylinks', 'notes', 'collections', 'searches', 'prefs'];
 export function exportAll() {
   const data = { app: 'Neurem', version: 1, exportedAt: new Date().toISOString() };
   for (const k of BACKUP_KEYS) data[k] = read(k, null);
@@ -211,10 +265,22 @@ export function importAll(data, { merge = true } = {}) {
   }
   if (data.positions) { positions = merge ? { ...positions, ...data.positions } : data.positions; write('positions', positions); }
   if (data.mylinks) { myLinks = merge ? { ...myLinks, ...data.mylinks } : data.mylinks; write('mylinks', myLinks); }
+  if (data.notes) { notes = merge ? { ...notes, ...data.notes } : data.notes; write('notes', notes); }
+  if (data.collections && typeof data.collections === 'object') {
+    if (merge) {
+      for (const [c, items] of Object.entries(data.collections)) {
+        if (Array.isArray(items)) collections[c] = Array.from(new Set([...(collections[c] || []), ...items]));
+      }
+    } else {
+      collections = Object.fromEntries(Object.entries(data.collections)
+        .filter(([name, items]) => String(name).trim() && Array.isArray(items))
+        .map(([name, items]) => [String(name).trim().slice(0, 40), items.filter((k) => typeof k === 'string').slice(0, 500)]));
+    }
+    write('collections', collections);
+  }
   if (data.prefs) { prefs = merge ? { ...prefs, ...data.prefs } : data.prefs; write('prefs', prefs); }
   if (data.profile) importProfile(data.profile, { merge });
   else if (data.marks && typeof data.marks === 'object') {
-    // Older backups have marks but no XP ledger; restore them quietly.
     for (const [key, values] of Object.entries(data.marks)) {
       const split = key.indexOf(':');
       if (split > 0 && Array.isArray(values)) recordCompletions(key.slice(0, split), key.slice(split + 1), values, { notify: false });
@@ -225,7 +291,7 @@ export function importAll(data, { merge = true } = {}) {
 export function wipeAll() {
   for (const k of BACKUP_KEYS) { try { localStorage.removeItem(P + k); } catch {} }
   resetProfile();
-  settings = { ...DEFAULT_SETTINGS }; library = {}; history = []; marks = {}; positions = {}; myLinks = {}; searches = []; prefs = {};
+  settings = { ...DEFAULT_SETTINGS }; library = {}; history = []; marks = {}; positions = {}; myLinks = {}; notes = {}; collections = { Favorites: [], 'Rewatch Queue': [] }; searches = []; prefs = {};
   applySettings();
   emit('import', null);
 }
