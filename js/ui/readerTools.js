@@ -29,6 +29,9 @@ export function attachReaderTools(ctx, reader, pageCount, jump, options = {}) {
   const width = box.querySelector('#reader-width'), gap = box.querySelector('#reader-gap'), speed = box.querySelector('#reader-speed');
   const dockCount = dock.querySelector('[data-reader-count]'), autoButton = dock.querySelector('[data-reader-auto]');
   let current = 0, raf = 0, last = 0, running = false, scrollQueued = false;
+  let carry = 0, endSince = 0, lastPromote = 0;
+  const rootEl = document.documentElement;
+  let prevScrollBehavior = null, prevOverflowAnchor = null;
   const clamp = (n, min, max) => Math.max(min, Math.min(max, n));
   const settingNumber = (key, min, max, fallback) => { const n = Number(getSettings()[key]); return Number.isFinite(n) && n >= min && n <= max ? n : fallback; };
   const mode = () => ['vertical', 'ltr', 'rtl'].includes(reader.dataset.mode) ? reader.dataset.mode : 'vertical';
@@ -73,18 +76,69 @@ export function attachReaderTools(ctx, reader, pageCount, jump, options = {}) {
     updateCount();
     if (sourceReader && mode() !== 'vertical' && current === pageCount - 1) checkComplete();
   };
-  const stopAuto = () => { running = false; cancelAnimationFrame(raf); last = 0; autoButton.setAttribute('aria-pressed', 'false'); autoButton.setAttribute('aria-label', 'Start auto-scroll'); autoButton.innerHTML = icon('play').toString(); };
+  const pageImages = () => Array.from(reader.querySelectorAll('.reader-view img.rpage'));
+  // A page still fetching, decoding, or waiting for a retry is not a finished page yet.
+  const isPendingPage = (img) => !img.complete || (img.naturalWidth === 0 && !img.classList.contains('failed'));
+  const viewportHeight = () => Math.max(window.innerHeight || 0, rootEl.clientHeight || 0);
+  const atBottom = () => {
+    const doc = document.scrollingElement || rootEl;
+    const y = window.scrollY || window.pageYOffset || doc.scrollTop || 0;
+    return y + viewportHeight() >= doc.scrollHeight - 2;
+  };
+  // Request the next lazy pages before the viewport reaches them so the strip grows ahead of the reader.
+  const promoteAhead = () => {
+    const limit = viewportHeight() * 2.5;
+    for (const img of pageImages()) {
+      if (!isPendingPage(img)) continue;
+      if (img.getBoundingClientRect().top > limit) break;
+      if (img.loading === 'lazy') img.loading = 'eager';
+    }
+  };
+  const stopAuto = () => {
+    running = false; cancelAnimationFrame(raf); raf = 0; last = 0; carry = 0; endSince = 0; lastPromote = 0;
+    if (prevScrollBehavior !== null) {
+      rootEl.style.scrollBehavior = prevScrollBehavior.root; document.body.style.scrollBehavior = prevScrollBehavior.body; prevScrollBehavior = null;
+    }
+    if (prevOverflowAnchor !== null) {
+      rootEl.style.overflowAnchor = prevOverflowAnchor.root; document.body.style.overflowAnchor = prevOverflowAnchor.body; prevOverflowAnchor = null;
+    }
+    autoButton.setAttribute('aria-pressed', 'false'); autoButton.setAttribute('aria-label', 'Start auto-scroll'); autoButton.innerHTML = icon('play').toString();
+  };
   const tick = (time) => {
     if (!running) return;
-    if (last) window.scrollBy({ top: settingNumber('readerSpeed', 30, 250, 100) * Math.min(time - last, 50) / 1000, behavior: 'instant' });
+    // Frame-time based, but keep a fractional carry so slow speeds still advance on browsers
+    // that round scroll offsets to whole pixels.
+    const dt = last ? Math.min(Math.max(time - last, 0), 100) : 0;
     last = time;
-    if (window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 2) { stopAuto(); return; }
+    carry += settingNumber('readerSpeed', 30, 250, 100) * dt / 1000;
+    const step = Math.floor(carry);
+    if (step >= 1) { carry -= step; window.scrollBy(0, step); }
+    if (time - lastPromote >= 150) { lastPromote = time; promoteAhead(); }
+    if (atBottom()) {
+      // Hitting the bottom of the currently rendered content is not the end of the chapter
+      // while lazy pages are still loading. Keep the loop alive so scrolling resumes as soon
+      // as those pages expand the strip; only stop once every page is settled at the real end.
+      if (pageImages().some(isPendingPage)) endSince = 0;
+      else if (!endSince) endSince = time;
+      else if (time - endSince >= 900) { stopAuto(); return; }
+    } else endSince = 0;
     raf = requestAnimationFrame(tick);
   };
   const startAuto = () => {
     if (mode() !== 'vertical') { box.open = true; box.querySelector('.reader-full-status').textContent = 'Auto-scroll is available in long strip mode.'; return; }
     if (running) { stopAuto(); return; }
-    running = true; box.open = false; autoButton.setAttribute('aria-pressed', 'true'); autoButton.setAttribute('aria-label', 'Pause auto-scroll'); autoButton.innerHTML = icon('pause').toString(); raf = requestAnimationFrame(tick);
+    running = true; last = 0; carry = 0; endSince = 0; lastPromote = 0;
+    // Inline `auto` bypasses the site-wide smooth scrolling so every frame advances at once
+    // (even on browsers without the 'instant' scroll behavior). Disable scroll anchoring while
+    // running so pages that finish loading above the viewport cannot yank the reader past
+    // unread pages when the strip grows.
+    prevScrollBehavior = { root: rootEl.style.scrollBehavior, body: document.body.style.scrollBehavior };
+    rootEl.style.scrollBehavior = 'auto'; document.body.style.scrollBehavior = 'auto';
+    prevOverflowAnchor = { root: rootEl.style.overflowAnchor, body: document.body.style.overflowAnchor };
+    rootEl.style.overflowAnchor = 'none'; document.body.style.overflowAnchor = 'none';
+    box.open = false; autoButton.setAttribute('aria-pressed', 'true'); autoButton.setAttribute('aria-label', 'Pause auto-scroll'); autoButton.innerHTML = icon('pause').toString();
+    promoteAhead();
+    raf = requestAnimationFrame(tick);
   };
   const setRange = (el, output, value, unit) => { el.value = value; box.querySelector(output).textContent = `${value}${unit}`; };
   const setWidth = (value) => { reader.style.setProperty('--reader-page-width', `${value}%`); setRange(width, '#reader-width-value', value, '%'); };
@@ -151,7 +205,7 @@ export function attachReaderTools(ctx, reader, pageCount, jump, options = {}) {
     goPage(current + ((x >= .65) === (mode() === 'ltr') ? 1 : -1));
   };
   reader.addEventListener('click', onPageTap);
-  const observer = new MutationObserver(() => { applyChoices(); onScroll(); });
+  const observer = new MutationObserver(() => { applyChoices(); onScroll(); if (mode() !== 'vertical') stopAuto(); });
   observer.observe(reader, { attributes: true, attributeFilter: ['data-mode', 'data-fit'] });
   if (!sourceReader) observer.observe(reader.querySelector('.reader-view'), { childList: true });
   window.addEventListener('scroll', onScroll, { passive: true }); document.addEventListener('fullscreenchange', syncFull); document.addEventListener('keydown', onKey, true);
