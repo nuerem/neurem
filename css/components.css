@@ -435,3 +435,127 @@ html.reduce-motion .section { animation: none; }
 .pill-tag { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; font-size: 11.5px; font-weight: 700; color: var(--text-2); background: var(--surface-2); border: 1px solid var(--line); }
 .pill-tag svg { width: 13px; height: 13px; }
 .pill-tag.accent { color: #fff; background: var(--grad); border-color: transparent; }
+
+/* ==========================================================================
+   Interface & menus pass — popovers, palette, modals, controls.
+   Additive: later rules win; structure and contracts untouched.
+   ========================================================================== */
+
+/* ----- Popover menus ------------------------------------------------------ */
+.popover {
+  background:
+    linear-gradient(var(--surface-2), var(--surface-2)) padding-box,
+    linear-gradient(150deg, rgba(var(--accent-rgb), .5), rgba(255, 255, 255, .1) 45%, transparent) border-box;
+  border: 1px solid transparent;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, .55), 0 0 34px rgba(var(--accent-rgb), .16);
+  padding: 8px;
+  border-radius: 16px;
+}
+.popover .ph {
+  display: flex; align-items: center; gap: 8px;
+  padding: 8px 12px 6px;
+  font-size: 10.5px; font-weight: 800; letter-spacing: .14em; text-transform: uppercase;
+  color: var(--muted);
+}
+.popover .ph::after { content: ""; flex: 1; height: 1px; background: linear-gradient(90deg, rgba(var(--accent-rgb), .35), transparent); }
+.popover button, .popover a {
+  position: relative; gap: 11px; padding: 10px 12px; border-radius: 11px; font-size: 13.5px;
+  transition: background .16s, color .16s, transform .16s;
+}
+.popover button svg, .popover a svg { width: 16px; height: 16px; color: var(--muted); transition: color .16s; }
+.popover button:hover, .popover a:hover { background: rgba(var(--accent-rgb), .16); color: var(--text); transform: translateX(2px); }
+.popover button:hover svg, .popover a:hover svg { color: var(--accent); }
+.popover button.on {
+  background: linear-gradient(120deg, rgba(var(--accent-rgb), .3), rgba(236, 72, 153, .16));
+  color: var(--text);
+}
+.popover button.on svg { color: var(--good); }
+.popover hr { border: 0; height: 1px; margin: 6px 10px; background: linear-gradient(90deg, transparent, var(--line-2), transparent); }
+
+/* ----- Search palette ------------------------------------------------------ */
+.palette { overflow: hidden; }
+.palette-top {
+  gap: 12px; padding: 15px 18px;
+  background: linear-gradient(180deg, rgba(var(--accent-rgb), .08), transparent);
+}
+.palette-top input::placeholder { color: var(--muted); }
+.palette-top input:focus { outline: none; }
+.palette-top .seg { flex: none; }
+.palette-top .seg button { padding: 5px 13px; font-size: 12.5px; }
+.pal-item { position: relative; gap: 13px; padding: 9px 10px; transition: background .16s, transform .16s; }
+.pal-item::before {
+  content: ""; position: absolute; left: 0; top: 20%; bottom: 20%; width: 3px; border-radius: 3px;
+  background: var(--grad); opacity: 0; transform: scaleY(.4); transition: opacity .18s, transform .18s;
+}
+.pal-item:hover, .pal-item.sel { background: rgba(var(--accent-rgb), .14); }
+.pal-item:hover::before, .pal-item.sel::before { opacity: 1; transform: none; }
+.pal-item img { border-radius: 8px; box-shadow: 0 3px 10px rgba(0, 0, 0, .35); }
+.pal-item .t { font-size: 14px; }
+.pal-foot {
+  background: rgba(var(--accent-rgb), .05);
+  font-size: 11.5px;
+}
+.pal-foot .kbd { margin: 0 1px; }
+.popover-head {
+  padding: 8px 12px !important;
+  font-size: 10.5px; font-weight: 800; letter-spacing: .14em;
+}
+.popover-head button { padding: 2px 8px; border-radius: 8px; color: var(--muted); font-size: 11px; }
+.popover-head button:hover { color: var(--accent); background: rgba(var(--accent-rgb), .12); transform: none; }
+
+/* ----- Modals -------------------------------------------------------------- */
+.modal {
+  background:
+    linear-gradient(var(--surface), var(--surface)) padding-box,
+    linear-gradient(150deg, rgba(var(--accent-rgb), .45), rgba(255, 255, 255, .08) 45%, transparent) border-box;
+  border: 1px solid transparent;
+  box-shadow: 0 32px 90px rgba(0, 0, 0, .6), 0 0 60px rgba(var(--accent-rgb), .14);
+}
+.modal-head {
+  padding: 18px 22px 14px;
+  border-bottom: 1px solid var(--line);
+}
+.modal-head h3 {
+  font-family: var(--font-display); letter-spacing: .05em; font-size: 17px;
+  display: flex; align-items: center; gap: 10px;
+}
+.modal-head h3::before { content: "✦"; color: var(--accent); font-size: 12px; }
+.modal-head .icon-btn:hover { background: rgba(var(--accent-rgb), .2); color: var(--text); }
+.modal-body { padding-top: 22px; }
+.modal-body .kv dt { display: flex; }
+.modal-body .kv dd { color: var(--text-2); }
+
+/* ----- Keyboard hints -------------------------------------------------------- */
+.kbd {
+  font: 700 11px/1.5 var(--font);
+  padding: 2.5px 8px; border-radius: 7px;
+  background: linear-gradient(180deg, var(--surface-3), var(--surface-2));
+  border: 1px solid var(--line-2);
+  border-bottom-width: 2px;
+  color: var(--text-2);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .08);
+  white-space: nowrap;
+}
+
+/* ----- Controls: seg / select / switch / field -------------------------------- */
+.seg button, .seg a { position: relative; }
+.seg button:hover, .seg a:hover { background: rgba(255, 255, 255, .07); }
+.seg .on { position: relative; }
+.seg .on::after {
+  content: ""; position: absolute; inset: -2px; border-radius: 999px;
+  box-shadow: 0 0 18px rgba(var(--accent-rgb), .45); pointer-events: none;
+}
+.select { transition: border-color .2s, box-shadow .2s, background .2s; }
+.select:hover { border-color: var(--line-2); }
+.field { letter-spacing: .01em; }
+.input::placeholder, .textarea::placeholder { color: color-mix(in srgb, var(--muted) 75%, transparent); }
+
+/* ----- Empty states & loaders -------------------------------------------------- */
+.empty svg { filter: drop-shadow(0 6px 18px rgba(var(--accent-rgb), .25)); color: color-mix(in srgb, var(--accent) 35%, var(--surface-3)); }
+.empty h3 { font-family: var(--font-display); letter-spacing: .03em; }
+.spinner {
+  border-color: rgba(var(--accent-rgb), .18);
+  border-top-color: var(--accent);
+  box-shadow: 0 0 16px rgba(var(--accent-rgb), .35);
+}
+.skel::after { background: linear-gradient(90deg, transparent, rgba(var(--accent-rgb), .08), rgba(255, 255, 255, .07), transparent); }
