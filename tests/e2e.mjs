@@ -43,6 +43,7 @@ let blockMangaDex = false;
 let blockAllManga = false;
 let blockSampleImage = false;
 let blockReaderImages = false;
+let heldImage = null; // { match: (url) => boolean, requests: [] } holds matching image responses until released
 const networkRequests = [];
 const releaseQueries = [];
 const adultQueries = [];
@@ -134,6 +135,7 @@ async function mockNetwork(page) {
     if (blockReaderImages && u.hostname === 'uploads.mangadex.org' && u.pathname.startsWith('/data/')) return req.abort();
     if (u.hostname === 'api.mangadex.org') return req.respond(blockMangaDex ? { status: 403, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: '{}' } : json(mangadex(url)));
     if (u.hostname === 'archive.org' && !u.pathname.startsWith('/download') && !u.pathname.startsWith('/services')) return req.respond(json(archive(url)));
+    if (heldImage && heldImage.match(url)) { heldImage.requests.push(req); return; }
     if (/\.(jpg|jpeg|png|webp)(\?|$)|services\/img|\/uploads\.mangadex/i.test(url) || /anilist|mangadex|archive\.org\/services/.test(u.hostname + u.pathname)) {
       return req.respond({ status: 200, contentType: 'image/svg+xml', headers: { 'access-control-allow-origin': '*' }, body: imageFor(url) });
     }
@@ -1170,6 +1172,55 @@ try {
     await page.click('[data-reader-auto]');
     const paused = await page.$eval('[data-reader-auto]', (e) => e.getAttribute('aria-pressed') === 'false');
     return running && paused;
+  })());
+  check('reader auto-scroll waits for lazy pages and resumes when they expand the strip', await (async () => {
+    const held = { match: (url) => url.includes('/chapters/mock-series/1/3.webp'), requests: [] };
+    heldImage = held;
+    try {
+      // Install the hold before navigating so the third page can never finish early.
+      await visit('/asura/mock-series/1', '.reader-dock', { timeout: 10000 });
+      const before = await page.evaluate(async () => {
+        const s = await import('./js/store.js');
+        s.setSetting('readerSpeed', 250);
+        const imgs = document.querySelectorAll('.reader-view .rpage');
+        for (const img of [imgs[0], imgs[1]]) { img.style.minHeight = '150px'; img.style.height = '150px'; }
+        window.scrollTo({ top: 0, behavior: 'instant' });
+        return { complete: [imgs[0].complete, imgs[1].complete, imgs[2].complete] };
+      });
+      await page.click('[data-reader-auto]');
+      await new Promise((r) => setTimeout(r, 1500));
+      // Auto-scroll has caught up with the bottom of the rendered strip, but page 3 is still downloading.
+      const stalled = await page.evaluate(() => {
+        const doc = document.scrollingElement, third = document.querySelectorAll('.reader-view .rpage')[2], btn = document.querySelector('[data-reader-auto]');
+        return { pressed: btn.getAttribute('aria-pressed'), y: window.scrollY, bottom: window.scrollY + innerHeight >= doc.scrollHeight - 2, thirdComplete: third.complete };
+      });
+      for (let i = 0; i < 40 && !held.requests.length; i++) await new Promise((r) => setTimeout(r, 50));
+      const requested = held.requests.length;
+      heldImage = null;
+      for (const req of held.requests.splice(0)) req.respond({ status: 200, contentType: 'image/svg+xml', headers: { 'access-control-allow-origin': '*' }, body: imageFor(req.url()) }).catch(() => {});
+      await page.waitForFunction(() => { const i = document.querySelectorAll('.reader-view .rpage')[2]; return i.complete && i.naturalWidth > 0; }, { timeout: 10000 });
+      const afterLoad = await page.evaluate(() => {
+        const r = document.querySelectorAll('.reader-view .rpage')[2].getBoundingClientRect();
+        return { pressed: document.querySelector('[data-reader-auto]').getAttribute('aria-pressed'), y: window.scrollY, bottom: r.bottom, vh: innerHeight };
+      });
+      await page.waitForFunction((y0) => window.scrollY > y0 + 120, { timeout: 6000 }, afterLoad.y);
+      const resumed = await page.evaluate(() => ({ pressed: document.querySelector('[data-reader-auto]').getAttribute('aria-pressed'), y: window.scrollY }));
+      await page.click('[data-reader-auto]');
+      const paused = await page.evaluate(async () => {
+        const s = await import('./js/store.js');
+        s.setSetting('readerSpeed', 100);
+        window.scrollTo({ top: document.scrollingElement.scrollHeight, behavior: 'instant' });
+        return document.querySelector('[data-reader-auto]').getAttribute('aria-pressed') === 'false';
+      });
+      // At the true end (all pages loaded) auto-scroll still stops on its own.
+      await page.click('[data-reader-auto]');
+      await page.waitForFunction(() => { const b = document.querySelector('[data-reader-auto]'); return b.getAttribute('aria-pressed') === 'false' && b.getAttribute('aria-label') === 'Start auto-scroll'; }, { timeout: 4000 });
+      const stoppedAtEnd = await page.$eval('[data-reader-auto]', (e) => e.getAttribute('aria-pressed') === 'false');
+      return before.complete[0] && before.complete[1] && before.complete[2] === false && requested > 0
+        && stalled.pressed === 'true' && stalled.bottom && !stalled.thirdComplete
+        && afterLoad.pressed === 'true' && afterLoad.bottom > afterLoad.vh + 100 && afterLoad.y <= stalled.y + 100
+        && resumed.pressed === 'true' && resumed.y > afterLoad.y + 120 && paused && stoppedAtEnd;
+    } finally { heldImage = null; }
   })());
 
   console.log('Tracker, discover, settings');
