@@ -1,9 +1,14 @@
-// AnimeGG provider adapted from Kitsune (MIT), commit cd05752f01d3365fdd5a600445703084383f3c78.
-// See LICENSE.kitsune. This is a separately deployed Cloudflare Worker, not a GitHub Pages script.
-// Neurem also exposes /instant: enhanced Instant play with raw stream, caption tracks and
-// intro/outro markers, proxied through the signed /media endpoint.
+// Streaming worker:
+//   - AnimeGG & Senshi mirrors (adapted from Kitsune, MIT, commit cd05752f01d3365fdd5a600445703084383f3c78)
+//   - AnimeHeaven & AniZone extractors (adapted from Anivexa-API, github.com/walterwhite-69/Anivexa-API)
+//   - /instant (MegaPlay) and /4animo enhanced stream + caption + intro/outro resolvers
+//   - Signed /media proxy for HLS manifests, keys, segments and byte-range MP4s
+// This is a separately deployed Cloudflare Worker, not a GitHub Pages script.
 const PROVIDER = 'https://www.animegg.org';
 const INSTANT = 'https://megaplay.buzz';
+const FOURANIMO = 'https://cdn.4animo.xyz';
+const ANIMEHEAVEN = 'https://animeheaven.me';
+const ANIZONE = 'https://anizone.to';
 const INSTANT_ENC_KEY = 'i?LMTAx0Q6,:}50U';   // AES-256 key, zero-padded
 const INSTANT_ENC_IV = "W0;27ToaUpl_P%'c";    // AES-CBC IV
 const INSTANT_CDN_SECRET = 'MpCdnT0k3n!9f2K#xQ7vL5mR8wN1pY4s';
@@ -58,8 +63,8 @@ async function boundedText(response, max) {
   for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
   return decoder.decode(bytes);
 }
-async function html(url) {
-  const { response } = await upstream(url, { headers: { 'Referer': `${PROVIDER}/`, 'Accept': 'text/html', 'User-Agent': USER_AGENT }, signal: AbortSignal.timeout(15000) });
+async function html(url, referer = `${PROVIDER}/`, extraHeaders = {}) {
+  const { response } = await upstream(url, { headers: { 'Referer': referer, 'Accept': 'text/html', 'User-Agent': USER_AGENT, ...extraHeaders }, signal: AbortSignal.timeout(15000) });
   if (!response.ok) throw new Error(`Provider returned HTTP ${response.status}`);
   return boundedText(response, MAX_HTML);
 }
@@ -72,6 +77,11 @@ const strip = (text = '') => entities(text.replace(/<[^>]*>/g, ' ').replace(/\s+
 function attr(tag, name) {
   const match = tag.match(new RegExp(`${name}=["']([^"']*)["']`, 'i'));
   return match ? entities(match[1]) : '';
+}
+// Inline JS handlers often contain quotes of the other kind, e.g. onclick="gate('abc')".
+function handlerAttr(tag, name) {
+  const match = tag.match(new RegExp(`${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)')`, 'i'));
+  return match ? entities(match[1] ?? match[2] ?? '') : '';
 }
 function slugValid(value) { return /^[a-z\d][a-z\d-]{0,199}$/i.test(value); }
 function episodePathValid(value) { return /^[a-z\d][a-z\d/_-]{0,250}$/i.test(value) && !value.split('/').some((p) => p === '.' || p === '..'); }
@@ -133,6 +143,82 @@ export function parseSources(page) {
     });
   } catch { return []; }
 }
+
+/* ---------- AnimeHeaven parsers (adapted from Anivexa-API) ---------- */
+export function parseHeavenSearch(page) {
+  const results = [];
+  for (const m of page.matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a>/gi)) {
+    const href = attr(`<a ${m[1]}>`, 'href');
+    if (!/anime\.php\?/i.test(href)) continue;
+    const id = href.split('?')[1]?.trim();
+    if (!id || !/^[a-z\d_-]{1,64}$/i.test(id)) continue;
+    const title = strip(m[2].match(/<[^>]*class=["'][^"']*\bfastname\b[^"']*["'][^>]*>([\s\S]*?)<\/[^>]+>/i)?.[1] ?? '') || attr(m[2].match(/<img\b[^>]*>/i)?.[0] ?? '', 'alt');
+    if (title && !results.some((r) => r.id === id)) results.push({ id, title });
+    if (results.length >= 40) break;
+  }
+  return results;
+}
+export function parseHeavenEpisodes(page) {
+  const episodes = [], seen = new Set();
+  for (const m of page.matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a>/gi)) {
+    const attrs = m[1], inner = m[2], text = strip(inner);
+    const combined = [handlerAttr(`<a ${attrs}>`, 'onmouseover'), handlerAttr(`<a ${attrs}>`, 'onclick'), attr(`<a ${attrs}>`, 'href')].join(' ');
+    if (!/(?:gate[ha]\s*\(|gate\.php|episode)/i.test(`${combined} ${text}`)) continue;
+    const key = combined.match(/gate[ha]\s*\(\s*["']([^"']+)["']/i)?.[1] || combined.match(/gate[ha]\s*\(\s*([^,)\s]+)/i)?.[1] || attr(`<a ${attrs}>`, 'href').match(/[?&](?:key|id)=([^&#]+)/i)?.[1];
+    const watch2 = inner.match(/<[^>]*class=["'][^"']*\bwatch2\b[^"']*["'][^>]*>([\s\S]*?)<\/[^>]+>/i)?.[1];
+    const rawNum = (watch2 ? strip(watch2) : '') || text.match(/episode\s*(\d+)/i)?.[1] || text.match(/^(\d+)$/)?.[1] || '';
+    const number = Number(rawNum);
+    if (!key || !/^[a-z\d_-]{1,128}$/i.test(key) || !Number.isInteger(number) || number < 1 || seen.has(number)) continue;
+    seen.add(number);
+    episodes.push({ number, title: `Episode ${number}`, key });
+  }
+  return episodes.sort((a, b) => a.number - b.number);
+}
+export function parseHeavenSources(page) {
+  const sources = [];
+  for (const video of page.matchAll(/<video\b[\s\S]*?<\/video>/gi)) {
+    for (const srcTag of video[0].matchAll(/<source\b[^>]*>/gi)) {
+      let src = attr(srcTag[0], 'src').trim();
+      if (src.startsWith('//')) src = `https:${src}`;
+      try { sources.push(safeTarget(src).href); } catch { /* ignore invalid */ }
+    }
+  }
+  return [...new Set(sources)].sort((a, b) => Number(/\.mp4(?:$|\?)/i.test(b)) - Number(/\.mp4(?:$|\?)/i.test(a)));
+}
+
+/* ---------- AniZone parsers (adapted from Anivexa-API) ---------- */
+function decodeJsonArg(raw) {
+  if (!raw) return null;
+  const marker = '\x01U\x01';
+  let value = String(raw).replace(/\\\\u([0-9a-fA-F]{4})/g, `${marker}$1`);
+  value = value.replace(/\\u([0-9a-fA-F]{4})/g, (_, hex) => String.fromCharCode(parseInt(hex, 16)));
+  value = value.replace(/\x01U\x01([0-9a-fA-F]{4})/g, '\\u$1');
+  try { return JSON.parse(value); } catch { return null; }
+}
+export function parseAnizoneSearch(page) {
+  const raw = String(page).match(/items\s*:\s*JSON\.parse\('((?:[^'\\]|\\.)*)'\)/i)?.[1];
+  const items = decodeJsonArg(raw);
+  if (!Array.isArray(items)) return [];
+  return items.filter((it) => slugValid(String(it?.slug || ''))).slice(0, 40).map((it) => ({
+    slug: String(it.slug),
+    title: String(it.title_list?.['1'] || it.title_list?.['5'] || it.main_title || it.slug),
+    episodeCount: Number(it.episode_count) || 0,
+  }));
+}
+export function parseAnizonePlayer(page) {
+  const raw = String(page).match(/vidstackPlayer\s*\(\s*JSON\.parse\('((?:[^'\\]|\\.)*)'\)\s*\)/i)?.[1];
+  const player = decodeJsonArg(raw);
+  if (!player?.src) return null;
+  const url = safeTarget(String(player.src).replace(/\\+\//g, '/')).href;
+  const tracks = (Array.isArray(player.subtitles) ? player.subtitles : []).flatMap((sub) => {
+    try {
+      const f = safeTarget(String(sub?.file || '').replace(/\\+\//g, '/')).href;
+      return [{ file: f, label: String(sub.title || sub.language || 'Subtitles').slice(0, 60), default: Boolean(sub.default) }];
+    } catch { return []; }
+  });
+  return { url, tracks };
+}
+
 function base64url(bytes) { return btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); }
 function decode64(text) {
   const raw = atob(text.replace(/-/g, '+').replace(/_/g, '/'));
@@ -160,8 +246,6 @@ async function verifyUrl(token, secret) {
 async function mediaUrl(url, secret, origin, ref = '') {
   return `${origin}/media?token=${encodeURIComponent(await signUrl(url, secret, ref))}`;
 }
-// MegaPlay-style CDNs put short-lived HMAC tokens on /<32hex>/<32hex>/ paths.
-// Mint them at fetch time so proxied URLs stay valid beyond the token window.
 async function instantSignFresh(href) {
   if (/[?&]token=/.test(href)) return href;
   const match = href.match(/\/([a-f0-9]{32})\/([a-f0-9]{32})\//i);
@@ -179,8 +263,8 @@ async function instantDecrypt(enc) {
     if (!encrypted.length || encrypted.length % 16 !== 0) return null;
     const rawKey = new Uint8Array(32);
     rawKey.set(encoder.encode(INSTANT_ENC_KEY));
-    const key = await crypto.subtle.importKey('raw', rawKey, { name: 'AES-CBC' }, false, ['decrypt']);
-    const plain = await crypto.subtle.decrypt({ name: 'AES-CBC', iv: encoder.encode(INSTANT_ENC_IV) }, key, encrypted);
+    const k = await crypto.subtle.importKey('raw', rawKey, { name: 'AES-CBC' }, false, ['decrypt']);
+    const plain = await crypto.subtle.decrypt({ name: 'AES-CBC', iv: encoder.encode(INSTANT_ENC_IV) }, k, encrypted);
     const data = JSON.parse(decoder.decode(plain));
     return typeof data?.file === 'string' ? data.file : null;
   } catch { return null; }
@@ -251,8 +335,78 @@ export default {
         const streams = resolved.flatMap((r) => r.status === 'fulfilled' ? r.value : []);
         return json({ streams }, origin);
       }
+      // AnimeHeaven extractor (adapted from Anivexa-API)
+      if (url.pathname === '/animeheaven/search') {
+        const q = (url.searchParams.get('q') || '').trim();
+        if (q.length < 2 || q.length > 150) return json({ error: 'Search must contain 2–150 characters' }, origin, 400);
+        const page = await html(`${ANIMEHEAVEN}/fastsearch.php?xhr=1&s=${encodeURIComponent(q)}`, `${ANIMEHEAVEN}/`);
+        return json({ results: parseHeavenSearch(page) }, origin);
+      }
+      if (url.pathname === '/animeheaven/series') {
+        const id = url.searchParams.get('id') || '';
+        if (!/^[a-z\d_-]{1,64}$/i.test(id)) return json({ error: 'Invalid AnimeHeaven series' }, origin, 400);
+        const page = await html(`${ANIMEHEAVEN}/anime.php?${encodeURIComponent(id)}`, `${ANIMEHEAVEN}/`);
+        return json({ episodes: parseHeavenEpisodes(page) }, origin);
+      }
+      if (url.pathname === '/animeheaven/watch') {
+        const epKey = url.searchParams.get('key') || '';
+        if (!/^[a-z\d_-]{1,128}$/i.test(epKey)) return json({ error: 'Invalid AnimeHeaven episode key' }, origin, 400);
+        const page = await html(`${ANIMEHEAVEN}/gate.php`, `${ANIMEHEAVEN}/`, { Cookie: `key=${epKey}` });
+        const raw = parseHeavenSources(page);
+        const streams = await Promise.all(raw.map(async (src) => ({ url: await mediaUrl(src, env.TOKEN_SECRET, url.origin, `${ANIMEHEAVEN}/`), type: /\.m3u8(?:[?#]|$)/i.test(src) ? 'hls' : 'mp4', server: 'AnimeHeaven' })));
+        return json({ streams }, origin);
+      }
+      // AniZone extractor (adapted from Anivexa-API)
+      if (url.pathname === '/anizone/search') {
+        const q = (url.searchParams.get('q') || '').trim();
+        if (q.length < 2 || q.length > 150) return json({ error: 'Search must contain 2–150 characters' }, origin, 400);
+        const page = await html(`${ANIZONE}/anime?search=${encodeURIComponent(q)}`, `${ANIZONE}/`);
+        return json({ results: parseAnizoneSearch(page) }, origin);
+      }
+      if (url.pathname === '/anizone/series') {
+        const slug = url.searchParams.get('slug') || '';
+        if (!slugValid(slug)) return json({ error: 'Invalid AniZone series' }, origin, 400);
+        const page = await html(`${ANIZONE}/anime/${slug}`, `${ANIZONE}/`);
+        const items = decodeJsonArg(String(page).match(/items\s*:\s*JSON\.parse\('((?:[^'\\]|\\.)*)'\)/i)?.[1]) || [];
+        const episodes = (Array.isArray(items) ? items : []).map((it) => ({ number: Number(it?.slug) || 0, title: String(it?.title_list?.['1'] || `Episode ${it?.slug || ''}`) })).filter((e) => e.number > 0);
+        return json({ episodes }, origin);
+      }
+      if (url.pathname === '/anizone/watch') {
+        const slug = url.searchParams.get('slug') || '', ep = Number(url.searchParams.get('episode'));
+        if (!slugValid(slug) || !Number.isInteger(ep) || ep < 1 || ep > 10000) return json({ error: 'Invalid AniZone episode' }, origin, 400);
+        const parsed = parseAnizonePlayer(await html(`${ANIZONE}/anime/${slug}/${ep}`, `${ANIZONE}/anime/${slug}`));
+        if (!parsed) return json({ error: 'No AniZone stream found for this episode' }, origin, 404);
+        const tracks = await Promise.all(parsed.tracks.slice(0, 12).map(async (t) => ({ file: await mediaUrl(t.file, env.TOKEN_SECRET, url.origin, `${ANIZONE}/`), label: t.label, default: t.default })));
+        return json({ streams: [{ url: await mediaUrl(parsed.url, env.TOKEN_SECRET, url.origin, `${ANIZONE}/`), type: 'hls', server: 'AniZone', tracks }] }, origin);
+      }
+      // Enhanced 4Animo play: raw HLS + multi-track captions + intro/outro markers
+      if (url.pathname === '/4animo') {
+        const anilist = Number(url.searchParams.get('anilist')), episode = Number(url.searchParams.get('episode')), audio = url.searchParams.get('audio');
+        if (!Number.isSafeInteger(anilist) || anilist < 1 || !Number.isSafeInteger(episode) || episode < 1 || episode > 10000 || !['sub', 'dub'].includes(audio)) return json({ error: 'Invalid title, episode or audio' }, origin, 400);
+        const pageUrl = `${FOURANIMO}/embed/ani/${anilist}/${episode}/${audio}?k=1`;
+        const page = await html(pageUrl, `${FOURANIMO}/`);
+        const srcPath = page.match(/sourcesUrl\s*=\s*["']([^"']+)["']/)?.[1];
+        if (!srcPath) return json({ error: '4Animo source path not found' }, origin, 502);
+        const target = new URL(srcPath, FOURANIMO);
+        if (target.origin !== FOURANIMO) return json({ error: 'Invalid 4Animo source host' }, origin, 502);
+        const { response: srcRes } = await upstream(target.href, { headers: { Referer: pageUrl, Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest', 'User-Agent': USER_AGENT }, signal: AbortSignal.timeout(15000) });
+        if (!srcRes.ok) return json({ error: `4Animo returned HTTP ${srcRes.status}` }, origin, 502);
+        const data = JSON.parse(await boundedText(srcRes, MAX_HTML));
+        const rawFile = Array.isArray(data?.sources) ? data.sources[0]?.file : data?.sources?.file;
+        if (typeof rawFile !== 'string' || !rawFile) return json({ error: 'No 4Animo stream source found' }, origin, 502);
+        const resolvedFile = safeTarget(new URL(rawFile, FOURANIMO).href).href;
+        const tracks = [];
+        for (const t of Array.isArray(data?.tracks) ? data.tracks.slice(0, 12) : []) {
+          if (!t?.file) continue;
+          try {
+            const trackUrl = safeTarget(new URL(t.file, FOURANIMO).href).href;
+            tracks.push({ file: await mediaUrl(trackUrl, env.TOKEN_SECRET, url.origin, `${FOURANIMO}/`), label: String(t.label || 'Subtitles').slice(0, 80), default: t.default === true });
+          } catch { /* skip invalid */ }
+        }
+        const marker = (v) => (Number.isFinite(Number(v?.start)) && Number.isFinite(Number(v?.end)) && Number(v.end) > Number(v.start) && Number(v.start) >= 0 ? { start: Number(v.start), end: Number(v.end) } : null);
+        return json({ url: await mediaUrl(resolvedFile, env.TOKEN_SECRET, url.origin, `${FOURANIMO}/`), tracks, intro: marker(data?.intro), outro: marker(data?.outro) }, origin);
+      }
       // Enhanced Instant play: raw stream + caption tracks + intro/outro markers.
-      // The stream URL is minted through /media so CORS and CDN tokens are handled here.
       if (url.pathname === '/instant') {
         const anilist = Number(url.searchParams.get('anilist')), episode = Number(url.searchParams.get('episode')), audio = url.searchParams.get('audio');
         const server = url.searchParams.get('s') || '';
@@ -295,7 +449,6 @@ export default {
         const requestHeaders = { Referer: target.ref, Accept: '*/*' };
         const range = request.headers.get('Range');
         if (range && /^bytes=\d*-\d*$/.test(range)) requestHeaders.Range = range;
-        // Only time out waiting for headers: aborting after 30 seconds would cut off long videos.
         const controller = new AbortController();
         const timeout = setTimeout(() => controller.abort(), 30000);
         let fetched;

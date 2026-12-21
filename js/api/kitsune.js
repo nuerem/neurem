@@ -1,7 +1,13 @@
-// Client for a compatible, separately hosted provider API. No upstream website is embedded.
+// Clients for Kitsune-compatible and Anivexa-API (github.com/walterwhite-69/Anivexa-API) deployments.
+// No upstream website is embedded.
 import { baseUrl } from './community.js';
 
 export const KITSUNE_PROVIDERS = Object.freeze(['mkissa', 'reanime', 'anikoto', 'animegg', 'animenosub', 'anizone', 'aniwaves', 'senshi', 'kaa', 'animedunya', 'animeonsen', 'anipm']);
+export const ANIVEXA_PROVIDERS = Object.freeze([
+  'anihq', 'pahenime', 'animesalt', 'animeheaven', 'mmani',
+  'reanime', 'anikoto', 'animegg', 'animenosub', 'anizone', 'kaa', 'animedunya', 'animeonsen', 'anipm',
+]);
+const ALL_PROVIDERS = Object.freeze([...new Set([...KITSUNE_PROVIDERS, ...ANIVEXA_PROVIDERS])]);
 const validId = (v) => /^\d+$/.test(String(v)) && Number.isSafeInteger(Number(v)) && Number(v) > 0;
 const validEpisode = (v) => Number.isSafeInteger(v) && v > 0 && v <= 10000;
 const validAudio = (v) => v === 'sub' || v === 'dub';
@@ -27,14 +33,14 @@ async function getJson(url, signal) {
   return data;
 }
 export function kitsuneEpisodes(base, id, signal, provider = '') {
-  if (!validId(id) || (provider && !KITSUNE_PROVIDERS.includes(provider))) throw new Error('Invalid anime ID or provider.');
+  if (!validId(id) || (provider && !ALL_PROVIDERS.includes(provider))) throw new Error('Invalid anime ID or provider.');
   const path = provider ? `episodes/${provider}/${Number(id)}?map=false` : `episodes/${Number(id)}`;
   return getJson(`${baseUrl(base)}/${path}`, signal);
 }
 export function kitsuneChoices(data, id, episode, audio) {
   if (!validId(id) || !validEpisode(episode) || !validAudio(audio)) throw new Error('Invalid title, episode or audio.');
   const providers = data?.providers || {};
-  return KITSUNE_PROVIDERS.flatMap((name) => {
+  return ALL_PROVIDERS.flatMap((name) => {
     const entries = providers[name]?.episodes?.[audio];
     if (!Array.isArray(entries)) return [];
     const expected = `watch/${name}/${Number(id)}/${audio}/${name}-${episode}`;
@@ -44,11 +50,22 @@ export function kitsuneChoices(data, id, episode, audio) {
 }
 export function kitsuneWatch(base, path, signal) {
   const match = String(path).match(/^watch\/([a-z]+)\/(\d+)\/(sub|dub)\/([a-z]+)-(\d+)$/);
-  if (!match || !KITSUNE_PROVIDERS.includes(match[1]) || match[1] !== match[4] || !validId(match[2]) || !validEpisode(Number(match[5]))) throw new Error('Invalid provider episode.');
+  if (!match || !ALL_PROVIDERS.includes(match[1]) || match[1] !== match[4] || !validId(match[2]) || !validEpisode(Number(match[5]))) throw new Error('Invalid provider episode.');
   return getJson(`${baseUrl(base)}/${path}`, signal);
 }
+function normalizeSubtitles(tracks) {
+  const seen = new Set();
+  return tracks.flatMap((track) => {
+    const url = publicMediaUrl(track?.url || track?.file || '');
+    if (!url || !/\.(?:vtt|srt)(?:[?#]|$)/i.test(url) || seen.has(url)) return [];
+    seen.add(url);
+    const label = String(track?.label || track?.language || track?.srclang || track?.lang || 'Subtitles').slice(0, 60);
+    const lang = String(track?.srclang || track?.lang || (/english/i.test(label) ? 'en' : label.slice(0, 2))).toLowerCase();
+    return [{ url, label, lang, default: track?.default === true || /^(en|eng|english)\b/i.test(label) }];
+  });
+}
 export function kitsuneStreams(data) {
-  // MKissa uses `sources` with extractedUrl/extractedType; other providers use `streams`.
+  // MKissa uses `sources` with extractedUrl/extractedType; Anivexa/Kitsune use `streams` + optional `downloads`.
   const rawStreams = Array.isArray(data?.streams) ? data.streams : [];
   const rawSources = Array.isArray(data?.sources) ? data.sources : [];
   const candidates = [
@@ -64,16 +81,16 @@ export function kitsuneStreams(data) {
     if (!url) return [];
     const type = String(s.type || '').toLowerCase();
     const format = type === 'embed' ? 'embed' : type === 'hls' || type === 'm3u8' || /\.m3u8(?:[?#]|$)/i.test(url) ? 'hls' : type === 'mp4' || type === 'video' || type === 'direct' || /\.(mp4|webm)(?:[?#]|$)/i.test(url) ? 'video' : '';
-    // An upstream site page is not a player; never embed the whole MKissa site.
     if (format === 'embed' && /(^|\.)mkissa\.to$/i.test(new URL(url).hostname)) return [];
     if (!format || seen.has(`${format}:${url}`)) return [];
     seen.add(`${format}:${url}`);
     const referer = publicMediaUrl(s.referer || s.headers?.Referer || s.headers?.referer || data.headers?.Referer || data.headers?.referer || '');
     const playlistKey = typeof (s.playlist_key || s.key) === 'string' ? (s.playlist_key || s.key).slice(0, 2048) : '';
-    const tracks = [...(Array.isArray(s.subtitles) ? s.subtitles : []), ...(Array.isArray(data.subtitles) ? data.subtitles : [])];
-    const english = tracks.find((track) => /^(en|eng|english)(?:\b|[-_])/i.test(String(track?.srclang || track?.language || track?.label || track?.lang || '')) && /\.vtt(?:[?#]|$)/i.test(track?.url || track?.file || ''));
-    const subtitle = publicMediaUrl(english?.url || english?.file || '');
-    return [{ url, format, referer, playlistKey, subtitle, server: String(s.server || s.name || 'Mirror').slice(0, 100), quality: String(s.quality || 'Auto').slice(0, 40) }];
+    const tracks = normalizeSubtitles([...(Array.isArray(s.subtitles) ? s.subtitles : []), ...(Array.isArray(data.subtitles) ? data.subtitles : [])]);
+    const english = tracks.find((t) => /^(en|eng|english)\b/i.test(t.label) || t.lang === 'en') || tracks[0];
+    const subtitle = english?.url || '';
+    const download = publicMediaUrl(s.download || '');
+    return [{ url, format, referer, playlistKey, subtitle, subtitles: tracks, download, server: String(s.server || s.name || 'Mirror').slice(0, 100), quality: String(s.quality || 'Auto').slice(0, 40) }];
   });
 }
 // Compatible upstream proxy supports playlist rewriting and referer. Do not forward arbitrary headers.
@@ -88,3 +105,15 @@ export function kitsuneProxy(base, stream) {
   if (stream.playlistKey) params.set('playlist_key', stream.playlistKey);
   return `${baseUrl(base)}/proxy?${params}`;
 }
+
+/** Anivexa-API helpers (same contract, supports 14 providers & direct non-proxied MP4/HLS when open). */
+export function anivexaEpisodes(base, id, signal, provider = '') {
+  if (!validId(id) || (provider && !ANIVEXA_PROVIDERS.includes(provider))) throw new Error('Invalid anime ID or Anivexa provider.');
+  const path = provider ? `episodes/${provider}/${Number(id)}` : `episodes/${Number(id)}`;
+  return getJson(`${baseUrl(base)}/${path}`, signal);
+}
+export function anivexaWatch(base, path, signal) {
+  return kitsuneWatch(base, path, signal);
+}
+export const anivexaChoices = kitsuneChoices;
+export const anivexaStreams = kitsuneStreams;

@@ -1,4 +1,4 @@
-// Clients for the AnimeGG streaming worker and AniPub catalogue.
+// Clients for community streaming embeds, enhanced direct playback, and worker extractors.
 import { safeUrl } from '../util.js';
 
 export function baseUrl(value) {
@@ -59,11 +59,10 @@ export function withAutoplay(url, on) {
   } catch { return url; }
 }
 
-/* ---------- Enhanced Instant play ------------------------------------------
-   MegaPlay's player page exposes a JSON endpoint (getSources) with the raw
-   stream URL, subtitle tracks and intro/outro markers. When CORS allows it (or
-   a proxy is configured), Neurem plays the stream in the built-in player with
-   reliable captions and skip-intro; otherwise the plain embed is used. */
+/* ---------- Enhanced Instant play & 4Animo ----------------------------------
+   MegaPlay and 4Animo expose JSON source lists (getSources) with raw stream
+   URLs, subtitle tracks and intro/outro markers. When CORS or the streaming
+   worker succeeds, Neurem plays the raw stream in its built-in player. */
 
 const INSTANT_KEY = 'i?LMTAx0Q6,:}50U';      // AES-256 key, zero-padded
 const INSTANT_IV = "W0;27ToaUpl_P%'c";       // AES-CBC IV
@@ -116,25 +115,30 @@ async function fetchJson(url, signal) {
   return res.json();
 }
 
-/**
- * Try to resolve the raw stream + caption tracks for an episode.
- * Returns { url, type, tracks, intro, outro } or null when nothing works —
- * callers fall back to the embed.
- */
+function normalizeTrackList(raw) {
+  return (Array.isArray(raw) ? raw : [])
+    .filter((t) => t && typeof t.file === 'string' && /^https:\/\//.test(t.file))
+    .map((t) => ({
+      url: t.file,
+      label: String(t.label || 'Subtitles'),
+      lang: /english/i.test(t.label || '') ? 'en' : String(t.label || 'en').slice(0, 2).toLowerCase(),
+      default: !!t.default,
+    }));
+}
+
 export async function instantDirect(id, episode, audio = 'sub', opts = {}) {
   if (!/^\d+$/.test(String(id)) || !Number.isSafeInteger(Number(id)) || Number(id) < 1 || !Number.isSafeInteger(episode) || episode < 1 || !['sub', 'dub'].includes(audio)) throw new Error('Invalid title, episode or audio.');
   const attempts = [];
   const query = new URLSearchParams({ anilist: String(Number(id)), episode: String(episode), audio });
   if (opts.server != null) query.set('s', String(Number(opts.server)));
   if (opts.proxy) attempts.push(`${String(opts.proxy).replace(/\/+$/, '')}/instant?${query}`);
-  attempts.push(null); // null = direct browser access to the provider
+  attempts.push(null);
 
   for (const base of attempts) {
     try {
       let payload;
       if (base) payload = await fetchJson(base, opts.signal);
       else {
-        // Direct: read the player page for the media id, then its JSON source list.
         const pageRes = await fetch(instantEmbed(id, episode, audio, { server: opts.server }), { signal: opts.signal, credentials: 'omit' });
         if (!pageRes.ok) continue;
         const page = await pageRes.text();
@@ -157,19 +161,30 @@ export async function instantDirect(id, episode, audio = 'sub', opts = {}) {
         };
       }
       if (!payload?.url || !/^https:\/\//.test(payload.url)) continue;
-      const tracks = (Array.isArray(payload.tracks) ? payload.tracks : [])
-        .filter((t) => t && typeof t.file === 'string' && /^https:\/\//.test(t.file))
-        .map((t) => ({ url: t.file, label: String(t.label || 'Subtitles'), lang: /english/i.test(t.label || '') ? 'en' : String(t.label || 'en').slice(0, 2).toLowerCase(), default: !!t.default }));
       return {
         url: payload.url,
         type: /\.m3u8(\?|#|$)/i.test(payload.url) ? 'hls' : 'mp4',
-        tracks,
+        tracks: normalizeTrackList(payload.tracks),
         intro: normalizeMarker(payload.intro),
         outro: normalizeMarker(payload.outro),
       };
     } catch { /* try the next attempt */ }
   }
   return null;
+}
+
+/** Enhanced 4Animo playback via the optional streaming worker. */
+export async function fouranimoDirect(base, id, episode, audio = 'sub', signal) {
+  if (!/^\d+$/.test(String(id)) || !Number.isSafeInteger(Number(id)) || Number(id) < 1 || !Number.isSafeInteger(episode) || episode < 1 || !['sub', 'dub'].includes(audio)) throw new Error('Invalid title, episode or audio.');
+  const payload = await json(`${baseUrl(base)}/4animo?${new URLSearchParams({ anilist: String(Number(id)), episode: String(episode), audio })}`, signal);
+  if (!payload?.url || !/^https:\/\//.test(payload.url)) throw new Error('No playable stream returned.');
+  return {
+    url: payload.url,
+    type: /\.m3u8(\?|#|$)/i.test(payload.url) ? 'hls' : 'mp4',
+    tracks: normalizeTrackList(payload.tracks),
+    intro: normalizeMarker(payload.intro),
+    outro: normalizeMarker(payload.outro),
+  };
 }
 
 function normalizeMarker(value) {
@@ -184,10 +199,44 @@ export function aniweebEmbed(id, episode, audio = 'sub', server = 1) {
   return `https://api.aniweeb.net/embed/ani/${Number(id)}/${episode}?${new URLSearchParams({ track: audio, server: String(server) })}`;
 }
 
-// Separate, documented episode-player endpoints; providers control the streams.
+// Ani.pm publishes an AniList-keyed episode player with optional hardsub mode.
+// Like Instant play, Ani.pm checks document.domain and rejects sandboxed iframes.
+export function anipmEmbed(id, episode, audio = 'sub', opts = {}) {
+  if (!/^\d+$/.test(String(id)) || !Number.isSafeInteger(Number(id)) || Number(id) < 1 || !Number.isSafeInteger(episode) || episode < 1 || !['sub', 'dub'].includes(audio)) throw new Error('Invalid title, episode or audio.');
+  const url = new URL(`https://ani.pm/embed/ani/${Number(id)}/${episode}/${audio}`);
+  if (opts.hardsub) url.searchParams.set('hardsub', '1');
+  return url.href;
+}
+
+// MAL-ID keyed open-source GitHub documented episode players (VidLink, BabaStream).
+export function vidlinkEmbed(malId, episode, audio = 'sub', opts = {}) {
+  if (!/^\d+$/.test(String(malId)) || !Number.isSafeInteger(Number(malId)) || Number(malId) < 1 || !Number.isSafeInteger(episode) || episode < 1 || !['sub', 'dub', 'hindi'].includes(audio)) {
+    throw new Error('Invalid MAL ID, episode or audio.');
+  }
+  const url = new URL(`https://vidlink.pro/anime/${Number(malId)}/${episode}/${audio}`);
+  url.searchParams.set('fallback', 'true');
+  if (opts.primaryColor && /^[0-9a-f]{6}$/i.test(opts.primaryColor)) url.searchParams.set('primaryColor', opts.primaryColor);
+  if (opts.secondaryColor && /^[0-9a-f]{6}$/i.test(opts.secondaryColor)) url.searchParams.set('secondaryColor', opts.secondaryColor);
+  if (opts.autoplay != null) url.searchParams.set('autoplay', opts.autoplay ? 'true' : 'false');
+  url.searchParams.set('nextbutton', 'true');
+  if (opts.startAt > 5) url.searchParams.set('startAt', String(Math.floor(opts.startAt)));
+  return url.href;
+}
+
+export function babastreamEmbed(malId, episode, audio = 'sub') {
+  if (!/^\d+$/.test(String(malId)) || !Number.isSafeInteger(Number(malId)) || Number(malId) < 1 || !Number.isSafeInteger(episode) || episode < 1 || !['sub', 'dub'].includes(audio)) {
+    throw new Error('Invalid MAL ID, episode or audio.');
+  }
+  return `https://babastream.top/embed/${Number(malId)}/${episode}/${audio}`;
+}
+
+// Separate, documented AniList episode-player endpoints; providers control the streams.
 export const EXTRA_PLAYERS = Object.freeze({
   supaplay: { label: 'SupaPlay', base: 'https://supaplay.fun' },
   megavid: { label: 'MegaVid · experimental', base: 'https://megavid.buzz' },
+  fouranimo: { label: '4Animo', base: 'https://cdn.4animo.xyz' },
+  vidnest_pahe: { label: 'VidNest · Pahe', base: 'https://vidnest.fun' },
+  anilink: { label: 'AniLink', base: 'https://anilink.cc' },
   vidnest: { label: 'VidNest · experimental', base: 'https://vidnest.fun' },
   zoko: { label: 'Zokoanime · experimental', base: 'https://zokoanime.video' },
   aniembed: { label: 'AniEmbed · may not work', base: 'https://aniembed.se' },
@@ -198,6 +247,9 @@ export function extraEmbed(provider, id, episode, audio = 'sub', parentOrigin = 
   if (!Object.hasOwn(EXTRA_PLAYERS, provider) || !/^\d+$/.test(String(id)) || !Number.isSafeInteger(Number(id)) || Number(id) < 1 || !Number.isSafeInteger(episode) || episode < 1 || !['sub', 'dub'].includes(audio)) throw new Error('Invalid player, title, episode or audio.');
   const base = EXTRA_PLAYERS[provider].base, title = Number(id);
   if (provider === 'supaplay') return `${base}/stream/ani/${title}/${episode}/${audio}`;
+  if (provider === 'fouranimo') return `${base}/embed/ani/${title}/${episode}/${audio}?k=1`;
+  if (provider === 'vidnest_pahe') return `${base}/animepahe/${title}/${episode}/${audio}`;
+  if (provider === 'anilink') return `${base}/watch/${title}/${episode}?variant=${audio}`;
   if (provider === 'aniembed') return `${base}/e/${title}/${episode}?${new URLSearchParams({ lang: audio })}`;
   if (provider === 'megavid') return `${base}/ani/${title}/${episode}/${audio}`;
   if (provider === 'vidnest') return `${base}/anime/${title}/${episode}/${audio}`;
@@ -230,6 +282,36 @@ export function animeggEpisodes(base, slug, signal) {
 export function animeggWatch(base, slug, episode, audio, signal) {
   if (!/^[a-z\d][a-z\d-]{0,199}$/i.test(slug) || !Number.isInteger(episode) || episode < 1 || !['sub', 'dub'].includes(audio)) throw new Error('Invalid episode.');
   return json(`${baseUrl(base)}/watch?${new URLSearchParams({ slug, episode: String(episode), audio })}`, signal);
+}
+
+/** Client for AnimeHeaven worker routes (adapted from Anivexa-API). */
+export function animeheavenSearch(base, query, signal) {
+  const q = String(query || '').trim();
+  if (q.length < 2 || q.length > 150) throw new Error('Search for 2–150 characters.');
+  return json(`${baseUrl(base)}/animeheaven/search?${new URLSearchParams({ q })}`, signal);
+}
+export function animeheavenEpisodes(base, seriesId, signal) {
+  if (!/^[a-z\d_-]{1,64}$/i.test(String(seriesId || ''))) throw new Error('Invalid AnimeHeaven series.');
+  return json(`${baseUrl(base)}/animeheaven/series?${new URLSearchParams({ id: String(seriesId) })}`, signal);
+}
+export function animeheavenWatch(base, key, signal) {
+  if (!/^[a-z\d_-]{1,128}$/i.test(String(key || ''))) throw new Error('Invalid AnimeHeaven episode key.');
+  return json(`${baseUrl(base)}/animeheaven/watch?${new URLSearchParams({ key: String(key) })}`, signal);
+}
+
+/** Client for AniZone worker routes (adapted from Anivexa-API). */
+export function anizoneSearch(base, query, signal) {
+  const q = String(query || '').trim();
+  if (q.length < 2 || q.length > 150) throw new Error('Search for 2–150 characters.');
+  return json(`${baseUrl(base)}/anizone/search?${new URLSearchParams({ q })}`, signal);
+}
+export function anizoneEpisodes(base, slug, signal) {
+  if (!/^[a-z\d][a-z\d-]{0,199}$/i.test(String(slug || ''))) throw new Error('Invalid AniZone series.');
+  return json(`${baseUrl(base)}/anizone/series?${new URLSearchParams({ slug: String(slug) })}`, signal);
+}
+export function anizoneWatch(base, slug, episode, signal) {
+  if (!/^[a-z\d][a-z\d-]{0,199}$/i.test(String(slug || '')) || !Number.isInteger(episode) || episode < 1) throw new Error('Invalid AniZone episode.');
+  return json(`${baseUrl(base)}/anizone/watch?${new URLSearchParams({ slug: String(slug), episode: String(episode) })}`, signal);
 }
 
 /** Extract only the actual player source from AniPub's rendered episode page. */

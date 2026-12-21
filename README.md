@@ -2,7 +2,7 @@
 
 # Neurem
 
-A sleek, fast **anime + manga** hub. No account required and no ads added by Neurem; third-party players may contain ads or tracking. It's a static site (plain ES modules, **no build step**) that runs on GitHub Pages.
+**Obsidian Cinema** for anime + manga: a sharp, film-grade dark hub with open-source streaming providers, a screenshot scene finder, manga readers, captions studio and local tracking. No account required and no ads added by Neurem; third-party players may contain ads or tracking. It's a static site (plain ES modules, **no build step**) that runs on GitHub Pages.
 
 **Live:** https://nuerem.github.io/neurem/ (after the first deploy — see [Deploy](#deploy))
 
@@ -11,19 +11,27 @@ A sleek, fast **anime + manga** hub. No account required and no ads added by Neu
 | Area | What you get |
 | --- | --- |
 | **Anime** | Hero carousel, a **Top 10 ranking** right under it (trending / most popular / top rated / this season), **New releases** (episodes that just aired, linking straight to the episode), **New series**, **Airing soon** and **Upcoming anime with premiere dates**, plus airing / seasonal / top-rated rails, full search + filters (genre, format, status, season, year, sort), detail pages with episodes, characters, relations, recommendations, tags, staff. Data: [AniList](https://anilist.co). |
-| **Watch** | No-setup **Instant play** — with an enhanced mode that loads the provider’s own caption tracks, intro/outro markers and raw stream into the built-in player when available (falling back to the embedded player). Aniweeb, SupaPlay, MegaVid, VidNest, Zokoanime, AniEmbed, Movies Nexus and Shonen episode-player embeds, with audio and server choices. Servers slide left/right with dedicated arrows; an unresponsive server is flagged with quick-switch buttons. The episode strip jumps across a series; an **up next** card previews the following episode and **auto-next** runs as a short, cancellable countdown. **Auto-play**, **auto-skip intro** and a **Skip intro** button speed up every episode. A compact **free sources** panel links official services. The public-domain / CC [Internet Archive](https://archive.org) library is also available. Providers control playback, ads and availability. |
+| **Watch** | No-setup **Instant play** — with an enhanced mode that loads the provider’s own caption tracks, intro/outro markers and raw stream into the built-in player when available (falling back to the embedded player). Open-source episode players include Aniweeb, SupaPlay, MegaVid, **VidLink** (MAL-keyed, Sub/Dub/Hindi), **Ani.pm** (hardsub toggle), **BabaStream**, **4Animo**, **VidNest · Pahe**, **AniLink**, VidNest, Zokoanime, AniEmbed, Movies Nexus and Shonen — with audio and server choices, and optional **Anivexa-API** (14 providers), **HiAnime-API**, AnimeGG, Senshi, AnimeHeaven and AniZone adapters when the site operator configures a backend. **AniZip** adds episode synopses and titles, **AniSkip** drives community intro/outro skip times, and **theater mode** (T) widens the stage. A seek-bar time tooltip, **caption studio** (size and backdrop), per-episode **notes**, **local collections**, servers/strip sliders, **up next** + cancellable auto-next, and a compact **free sources** panel round it out. The public-domain / CC [Internet Archive](https://archive.org) library is also available. Providers control playback, ads and availability. |
+| **Scene finder** | Press the camera button, pick it from the command palette, or tap the home tile to upload a screenshot (or paste an image URL). Open-source [trace.moe](https://github.com/soruly/trace.moe) matches the frame and links straight to the AniList episode. |
 | **Free streaming** | A searchable directory of legal free places to watch: ad-supported streamers (Crunchyroll's free rotation, Tubi, Pluto TV, Roku Channel, Plex, RetroCrush, Bilibili, iQIYI), official studio/distributor YouTube channels (Muse Asia, Ani-One Asia, AnimeLog), library-card services (Kanopy, hoopla) and the Internet Archive. Filter by how it stays free, search every source for a title, and find the same strip on anime detail pages, the watch page and empty search results. Neurem never proxies or embeds these catalogues. |
 | **Manga** | MangaDex search and reader plus separate Asura, Vortex, Hivetoons and Omega Scans catalogues and vertical readers. MangaDex manga, manhwa and manhua include safe/suggestive ratings by default; adult-rated titles require local 18+ opt-in. Omega is an 18+ source and is hidden until opt-in; source catalogues are separate from MangaDex. |
 | **Tracker** | One list for anime + manga: status, progress, score, history, stats, JSON backup/restore, MyAnimeList/AniList XML export. Lives in `localStorage`. |
 | **Schedule** | Per-day airing calendar in your timezone, "only my list" filter. |
 | **Discover** | Curated directory of trackers, schedules, official sources and tools (derived from [awesome-anime-sources](https://github.com/anshumanv/awesome-anime-sources), legal sources only). |
-| **Polish** | Command-palette search (`/` or `Ctrl+K`), dark / OLED / light themes, 8 accents, layered glass surfaces, installable PWA + offline shell, mobile tab bar, remembered browse filters, keyboard shortcuts (`?`), optional TV mode with arrow-key navigation across carousels, servers and episodes. |
+| **Polish** | **Obsidian Cinema** design: cut-slate panels, prism-lit identity and a new icon set, command-palette search (`/` or `Ctrl+K`), dark / OLED / light themes, 8 accents, installable PWA + offline shell, mobile tab bar, remembered browse filters, keyboard shortcuts (`?`), optional TV mode with arrow-key navigation across carousels, servers and episodes. |
+| **Personal** | Local **collections** (Favorites, Rewatch Queue or your own), episode **notes**, **Picked for you** genre recommendations, XP level badge on the profile button, and private on-device storage throughout. |
 
 ## Community streaming
 
-The watch page starts with **Instant play**, a direct episode embed using the same fallback endpoint as Kitsune. When the provider allows direct access (CORS) or the optional streaming worker is configured, Instant play switches to **enhanced playback**: the provider’s own subtitle tracks load through Neurem’s caption pipeline (so captions work reliably), the intro/outro markers drive the Skip intro button and auto-next, and the raw stream plays in the built-in player. Otherwise the embedded player is used, with per-server chips (`s` parameter), autoplay hints and a watchdog that flags servers which never answer. **Aniweeb** offers a separate episode-player embed with two numbered servers; SupaPlay, MegaVid, VidNest, Zokoanime, AniEmbed, Movies Nexus and Shonen provide additional sandboxed episode players. No server URL is required, but the provider may be unavailable, block embedding or lack a particular episode. The site also includes an AnimeGG adapter based on [Kitsune](https://github.com/Dovakiin0/Kitsune), but it is hidden until the site maintainer deploys and configures the worker. Viewers are not asked for a server URL.
+The watch page starts with **Instant play**, a direct episode embed using the same fallback endpoint as Kitsune. When the provider allows direct access (CORS) or the optional streaming worker is configured, Instant play switches to **enhanced playback**: the provider’s own subtitle tracks load through Neurem’s caption pipeline (so captions work reliably), the intro/outro markers drive the Skip intro button and auto-next, and the raw stream plays in the built-in player. Otherwise the embedded player is used, with per-server chips (`s` parameter), autoplay hints and a watchdog that flags servers which never answer. **Aniweeb** offers a separate episode-player embed with two numbered servers. Additional open-source episode players include **VidLink** (MAL-keyed, Sub/Dub/Hindi), **Ani.pm** (optional hardsub, unsandboxed like Instant play), **BabaStream** (MAL-keyed), **4Animo** (with optional enhanced worker stream), **VidNest · Pahe**, **AniLink**, SupaPlay, MegaVid, VidNest, Zokoanime, AniEmbed, Movies Nexus and Shonen. No server URL is required, but the provider may be unavailable, block embedding or lack a particular episode.
 
-The [AniPub](https://github.com/AnimePub/AniPub) adapter extracts a video or iframe source rather than embedding its full site. Its tab is hidden until the maintainer configures a working deployment and database; CORS and host restrictions can prevent playback.
+Optional aggregator tabs appear only when the site maintainer configures a backend: an AnimeGG/Senshi/4Animo/AnimeHeaven/AniZone worker, an **Anivexa-API** deployment (14 providers incl. AniHQ, PaheAnime, AnimeHeaven, AniZone, AniPM and Senshi), a **HiAnime-API** deployment and the **Kitsune-compatible API**. The [AniPub](https://github.com/AnimePub/AniPub) adapter extracts a video or iframe source rather than embedding its full site and is hidden until configured. Viewers are never asked for a server URL.
+
+**Companion open-source APIs** work directly from static Pages with no deployment: [AniZip](https://github.com/Fribb/anime-lists) episode metadata and cross-IDs, [AniSkip](https://github.com/lexesjan/aniskip) community OP/ED timings and [trace.moe](https://github.com/soruly/trace.moe) visual scene search. All are optional enrichment — if an API is unavailable the watch page and scene finder degrade gracefully.
+
+## Obsidian Cinema
+
+The interface was rebuilt around a dark, film-grade palette (`#06060c`) with cut-slate surfaces, prism accents and Cinzel display typography. New icon set: `assets/logo.svg`, `icon-maskable.svg` and regenerated PNG sizes (`icon-192`, `icon-512`, `icon-maskable-512`, `apple-touch-icon`, `astral-emblem`, `og`). The watch page adds theater mode (`T`), a seek-bar time tooltip, caption size/backdrop presets (remembered in Settings), AniZip episode cards, AniSkip skip pills, episode notes and collections. See [docs/PROVIDERS.md](docs/PROVIDERS.md) for every provider’s status.
 
 ## Free and official streaming
 
@@ -61,12 +69,13 @@ css/                  base (tokens, shell) · components · pages
 js/main.js            bootstrap, shortcuts, PWA
 js/router.js          hash router (lazy page modules)
 js/store.js           settings, library, history, backups (localStorage)
-js/api/               AniList · MangaDex · scan-source · archive clients
+js/api/               AniList · MangaDex · scan-source · archive · companion (AniZip/AniSkip/trace.moe) · hianime clients
 js/sources.js         episode metadata and external information-link helpers
 js/data/freeStreams.js legal free streaming directory (data only)
 js/ui/freeStreams.js  shared “Where to watch free” strip and chips
+js/ui/sceneSearch.js  trace.moe screenshot scene-finder modal
 js/ui/scrollRail.js   carousel/slider behaviour shared by rails and watch page
-js/player.js          custom video player (MP4/WebM/HLS) with reliable captions, skip intro
+js/player.js          custom video player (MP4/WebM/HLS) with reliable captions, seek tooltip, theater mode, AniSkip skip pills
 js/pages/             one module per route
 js/ui/                icons, cards/rails/toasts/popovers, search palette
 tests/                static server, API mocks, e2e
@@ -74,7 +83,7 @@ tests/                static server, API mocks, e2e
 
 ## Credits
 
-[Cinzel](https://github.com/google/fonts/tree/main/ofl/cinzel) (SIL Open Font License 1.1; see `assets/fonts/OFL-Cinzel.txt`); AniList, MangaDex and the Internet Archive for their open APIs; [hls.js](https://github.com/video-dev/hls.js) (Apache-2.0, vendored in `vendor/`). All anime, manga and artwork belong to their owners — please support official releases.
+[Cinzel](https://github.com/google/fonts/tree/main/ofl/cinzel) (SIL Open Font License 1.1; see `assets/fonts/OFL-Cinzel.txt`); AniList, MangaDex, AniZip, AniSkip, trace.moe and the Internet Archive for their open APIs; [Kitsune](https://github.com/Dovakiin0/Kitsune), [Anivexa-API](https://github.com/walterwhite-69/Anivexa-API) and [hianime-api](https://github.com/ryanwtf7/hianime-api) for provider adapters; [hls.js](https://github.com/video-dev/hls.js) (Apache-2.0, vendored in `vendor/`). All anime, manga and artwork belong to their owners — please support official releases.
 
 ### Device and player notes
 

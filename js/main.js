@@ -1,10 +1,12 @@
-// App bootstrap: shell (top bar, tab bar, footer), global shortcuts, service worker, router.
+// App bootstrap: Obsidian Cinema shell (top bar, tab bar, footer), global shortcuts, service worker, router.
 
 import { html, render, $, $$, on } from './util.js';
 import { icon } from './ui/icons.js';
-import { applySettings, getSettings, setSetting, subscribe } from './store.js';
+import { applySettings, getSettings, subscribe } from './store.js';
+import { getProfile } from './profile.js';
 import { bindGlobalUi, toast } from './ui/components.js';
 import { openPalette, setPaletteType } from './ui/palette.js';
+import { openSceneSearch } from './ui/sceneSearch.js';
 import { startRouter, onRoute, go, reload } from './router.js';
 import { installTvNavigation } from './ui/tv.js';
 import { installCarousels } from './ui/scrollRail.js';
@@ -16,7 +18,6 @@ installLevelUpNotice();
 bindGlobalUi();
 installTvNavigation();
 installCarousels();
-// Re-evaluate local device hints when viewport/input changes (e.g. rotation).
 window.addEventListener('resize', applySettings, { passive: true });
 window.matchMedia?.('(pointer: coarse)').addEventListener?.('change', applySettings);
 navigator.connection?.addEventListener?.('change', applySettings);
@@ -31,28 +32,30 @@ const NAV = [
 
 function drawShell() {
   const navItems = getSettings().adultManga === true ? [...NAV.slice(0, 2), ['adult', 'Hentai', '#/adult', 'film'], ...NAV.slice(2)] : NAV;
+  const p = getProfile();
   render($('#topbar'), html`
     <a class="brand" href="#/" aria-label="Neurem home"><span class="brand-emblem" aria-hidden="true"><img src="assets/icon-192.png" alt="" width="32" height="32"><i></i><em></em></span><span>Neu<b>rem</b></span></a>
-    <nav class="nav" aria-label="Main">${navItems.map(([k, label, href, ic]) => html`<a href="${href}" data-nav="${k}">${label}</a>`)}</nav>
+    <nav class="nav" aria-label="Main">${navItems.map(([k, label, href]) => html`<a href="${href}" data-nav="${k}">${label}</a>`)}</nav>
     <div class="topbar-spacer"></div>
     <div class="top-actions">
       <button class="search-trigger" data-action="search" aria-label="Search">${icon('search')}<span>Search anime &amp; manga</span><kbd>/</kbd></button>
-      <a class="icon-btn profile-nav" href="#/profile" aria-label="My profile" title="My profile">${icon('user')}</a>
+      <button class="icon-btn" data-action="scene-search" aria-label="Find anime by screenshot" title="Scene finder (trace.moe)">${icon('camera')}</button>
+      <a class="icon-btn profile-nav" href="#/profile" aria-label="My profile (Level ${p.level})" title="Level ${p.level} · ${p.title}">${icon('user')}<span class="lv-pip" aria-hidden="true">${p.level}</span></a>
       <a class="icon-btn" href="#/settings" aria-label="Settings" title="Settings">${icon('settings')}</a>
     </div>`);
   render($('#tabbar'), navItems.map(([k, label, href, ic]) => html`<a href="${href}" data-nav="${k}">${icon(ic)}<span>${label === 'My List' ? 'List' : label}</span></a>`));
   render($('#footer'), html`<div class="footer-inner">
-    <div><a class="brand" href="#/" style="margin-bottom:10px"><img src="assets/icon-192.png" alt="" width="28" height="28"><span>Neu<b>rem</b></span></a>
-      <p>Your anime &amp; manga universe. No account needed; your list lives in your browser. Third-party players may contain ads.</p></div>
+    <div class="footer-brand-col"><a class="brand" href="#/" style="margin-bottom:10px"><img src="assets/icon-192.png" alt="" width="30" height="30"><span>Neu<b>rem</b></span></a>
+      <p>Obsidian Cinema for anime &amp; manga. No account needed; your list, progress and collections stay private in your browser.</p></div>
     <div><h4>Explore</h4><ul><li><a href="#/">Anime home</a></li><li><a href="#/manga">Manga home</a></li><li><a href="#/releases">Recent episodes</a></li><li><a href="#/search?type=anime">Browse anime</a></li><li><a href="#/search?type=manga">Browse manga</a></li><li><a href="#/free">Free streaming &amp; open library</a></li></ul></div>
-    <div><h4>More</h4><ul><li><a href="#/library">My list</a></li><li><a href="#/discover">Discover tools &amp; sites</a></li><li><a href="#/profile">My profile</a></li><li><a href="#/settings">Settings &amp; backup</a></li><li><a href="#/about">About &amp; legal</a></li><li><button class="link-btn" data-action="whats-new">What’s new</button></li><li><a href="https://github.com/nuerem/neurem" target="_blank" rel="noopener">GitHub</a></li></ul></div>
+    <div><h4>Studio &amp; Tools</h4><ul><li><a href="#/library">My list &amp; stats</a></li><li><a href="#/discover">Discover tools &amp; sites</a></li><li><button class="link-btn" data-action="scene-search">Scene finder (trace.moe)</button></li><li><a href="#/profile">Profile &amp; badges</a></li><li><a href="#/settings">Settings &amp; backup</a></li><li><a href="#/about">About &amp; legal</a></li><li><button class="link-btn" data-action="whats-new">What’s new</button></li><li><a href="https://github.com/nuerem/neurem" target="_blank" rel="noopener">GitHub</a></li></ul></div>
     <div class="dev-signature" aria-label="Developed by Gab"><span class="dev-label">Developed by</span><span class="dev-name" data-text="Gab">Gab</span><span class="dev-star" aria-hidden="true">✦</span></div>
-    <p class="fine">Neurem does not host any video or manga files. Metadata comes from <a href="https://anilist.co" target="_blank" rel="noopener">AniList</a>, manga from <a href="https://mangadex.org" target="_blank" rel="noopener">MangaDex</a> and open video from the <a href="https://archive.org" target="_blank" rel="noopener">Internet Archive</a>. All trademarks and artwork belong to their respective owners. Please support the creators through official releases.</p>
+    <p class="fine">Neurem does not host any video or manga files. Metadata comes from <a href="https://anilist.co" target="_blank" rel="noopener">AniList</a> &amp; <a href="https://ani.zip" target="_blank" rel="noopener">AniZip</a>, skip times from <a href="https://aniskip.com" target="_blank" rel="noopener">AniSkip</a>, scene matching from <a href="https://trace.moe" target="_blank" rel="noopener">trace.moe</a>, manga from <a href="https://mangadex.org" target="_blank" rel="noopener">MangaDex</a> and open video from the <a href="https://archive.org" target="_blank" rel="noopener">Internet Archive</a>. Please support official releases.</p>
   </div>`);
 }
 drawShell();
 subscribe((kind, detail) => {
-  if (kind === 'import' || (kind === 'settings' && detail.key === 'adultManga')) {
+  if (kind === 'import' || kind === 'marks' || (kind === 'settings' && detail.key === 'adultManga')) {
     const active = $('[data-nav].active')?.dataset.nav;
     drawShell(); $$('[data-nav]').forEach((a) => a.classList.toggle('active', a.dataset.nav === active)); updateTopbar();
   }
@@ -75,6 +78,7 @@ new MutationObserver(updateTopbar).observe(document.body, { attributes: true, at
 
 /* ----- global clicks ----- */
 on(document, 'click', '[data-action="search"]', () => openPalette());
+on(document, 'click', '[data-action="scene-search"]', () => openSceneSearch());
 on(document, 'click', '[data-action="retry"]', () => reload());
 on(document, 'click', '[data-action="reload-app"]', () => location.reload());
 on(document, 'click', '[data-action="shortcuts"]', () => showShortcuts());
@@ -92,7 +96,7 @@ window.addEventListener('keydown', (e) => {
   if (e.key === '/') { e.preventDefault(); openPalette(); return; }
   if (e.key === '?') { showShortcuts(); return; }
   if (seq === 'g') {
-    const map = { a: '/', m: '/manga', l: '/library', s: '/schedule', d: '/discover', c: '/settings' };
+    const map = { a: '/', m: '/manga', l: '/library', s: '/schedule', d: '/discover', c: '/settings', p: '/profile' };
     if (map[e.key]) { go(map[e.key]); }
     seq = ''; clearTimeout(seqTimer); return;
   }
@@ -104,8 +108,9 @@ function showShortcuts() {
   const el = document.createElement('div');
   el.className = 'scrim'; el.id = 'shortcuts';
   const rows = [
-    ['/  or  Ctrl K', 'Search'], ['g then a', 'Anime home'], ['g then m', 'Manga home'], ['g then l', 'My list'], ['g then s', 'Schedule'],
-    ['Space / K', 'Play / pause video'], ['← →', 'Seek 5s (video) / change page (manga)'], ['J / L', 'Seek 10s'], ['F', 'Fullscreen'], ['M', 'Mute'],
+    ['/  or  Ctrl K', 'Search'], ['g then a / m / l / s', 'Anime / Manga / List / Schedule'], ['g then d / p / c', 'Discover / Profile / Settings'],
+    ['Space / K', 'Play / pause video'], ['← →', 'Seek 5s (video) / change page (manga)'], ['J / L', 'Seek 10s'],
+    ['S', 'Skip intro / outro'], ['C', 'Cycle subtitles'], ['T', 'Theater mode'], ['F / M', 'Fullscreen / Mute'],
     ['N / P', 'Next / previous episode or chapter'], ['?', 'This help'],
   ];
   el.innerHTML = html`<div class="modal"><div class="modal-head"><h3>Keyboard shortcuts</h3><button class="icon-btn" data-close aria-label="Close">${icon('x')}</button></div>
@@ -129,7 +134,6 @@ if ('serviceWorker' in navigator && location.protocol.startsWith('http') && !/[?
     if (registration?.waiting) {
       applying = true;
       registration.waiting.postMessage({ type: 'SKIP_WAITING' });
-      // If activation is blocked, a normal reload is still safe on the old shell.
       setTimeout(() => { if (applying) location.reload(); }, 10000);
     } else location.reload();
   };

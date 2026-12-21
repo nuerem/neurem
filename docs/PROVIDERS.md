@@ -12,6 +12,54 @@ The default **Instant play** tab embeds `https://megaplay.buzz/stream/ani/{anili
 
 SupaPlay (`/stream/ani/{id}/{episode}/{sub|dub}`), AniEmbed (`/e/{id}/{episode}?lang=sub|dub`), Movies Nexus (`/anime/{id}/{episode}/{sub|dub}`), MegaVid (`/ani/{id}/{episode}/{sub|dub}`), VidNest (`/anime/{id}/{episode}/{sub|dub}`), Zokoanime (`/stream/anilist/{id}/{episode}/{sub|dub}`) and Shonen (`/embed/anilist/{id}/{episode}?language=sub|dub&parentOrigin=…`) are separate episode-player iframe endpoints. They are sandboxed without popup or top-level navigation permissions. Source selection and audio are mock-tested. A Pages-origin CI probe observed progress for one SupaPlay episode; no video progress was observed for AniEmbed or Movies Nexus, which are labelled “may not work” and listed last. Neurem watches each embed: a server that never answers is flagged with quick-switch buttons to the other tabs. Non-blocking CI probes attempt playback of one sampled episode inside the same sandbox; a failed probe does not establish universal failure, nor does a pass guarantee other episodes, regions, or ad-free behavior. The providers control their content, availability and player behavior.
 
+### Open-source episode players added in the Obsidian Cinema release
+
+These tabs are always listed (subject to the title having an AniList entry) and are built from public/open-source embed contracts. Each is a third-party cross-origin player; none of its media is proxied or hosted by Neurem. Availability, ads, regional blocks and episode coverage are controlled by each provider.
+
+| Tab | Key | URL shape | Sandbox / notes |
+| --- | --- | --- | --- |
+| **VidLink** | MAL ID | `https://vidlink.pro/anime/{malId}/{ep}/{sub\|dub\|hindi}?fallback=true&nextbutton=true&…` | Sandboxed. Uses the AniList→MAL cross-ID (AniZip or AniList `idMal`); offers Sub, Dub and Hindi plus optional autoplay/colors/startAt. |
+| **Ani.pm** | AniList ID | `https://ani.pm/embed/ani/{id}/{ep}/{sub\|dub}` (+ `hardsub=1`) | Defaults to an unsandboxed iframe because Ani.pm checks `document.domain` and refuses sandboxed embeds (like Instant play); an optional popup-protection toggle is offered. |
+| **BabaStream** | MAL ID | `https://babastream.top/embed/{malId}/{ep}/{sub\|dub}` | Sandboxed; MAL-keyed so it needs the title's MAL cross-ID. |
+| **4Animo** | AniList ID | `https://cdn.4animo.xyz/embed/ani/{id}/{ep}/{sub\|dub}?k=1` | Embed fallback; when the optional streaming worker is configured, the **4Animo** tab first requests `/4animo` for a direct HLS/MP4 stream with subtitles and intro/outro markers for the built-in player. |
+| **VidNest · Pahe** | AniList ID | `https://vidnest.fun/animepahe/{id}/{ep}/{sub\|dub}` | Sandboxed; AnimePahe-style route on VidNest. |
+| **AniLink** | AniList ID | `https://anilink.cc/watch/{id}/{ep}?variant={sub\|dub}` | Sandboxed. |
+
+A server that never answers is flagged by the 15-second watchdog with quick-switch buttons to the other tabs. The embedded players are not end-to-end verified for every title, region or episode; the existing CI probe/mocks cover URL construction and watch-tab wiring.
+
+### Open-source aggregator APIs (maintainer-configured)
+
+#### Anivexa-API (`anivexaApi`)
+
+[Anivexa-API](https://github.com/walterwhite-69/Anivexa-API) is an open-source multi-provider aggregator. Set `anivexaApi` in `js/config.js` to a separately hosted HTTPS deployment (CORS enabled for your Pages origin). Neurem's **Anivexa** tab speaks the same Kitsune-compatible API contract (`js/api/kitsune.js`):
+
+- `GET {base}/episodes/{anilistId}` — provider episode index (`providers[slug].episodes[sub|dub]`)
+- `GET {base}/watch/{provider}/{anilistId}/{sub|dub}/{provider}-{episode}` — stream listings (`streams` / `sources`, subtitles, downloads)
+- `GET {base}/proxy?url=…` — optional media proxy using the same restricted `publicMediaUrl` validator (public HTTPS only)
+
+The adapter recognises 14 providers: `anihq`, `pahenime`, `animesalt`, `animeheaven`, `mmani`, `reanime`, `anikoto`, `animegg`, `animenosub`, `anizone`, `kaa`, `animedunya`, `animeonsen`, `anipm` (overlapping names reuse the same Kitsune slug). Stream URLs and subtitle tracks are validated through `publicMediaUrl` and multi-language subtitles are normalised before mounting in the built-in player. If the deployment returns HLS/MP4 with CORS-permitted sources they play directly; otherwise fall back to another tab. The tab is hidden until `anivexaApi` is non-empty; nothing is deployed by this repository.
+
+#### HiAnime-API (`hianimeApi`)
+
+[hianime-api](https://github.com/ryanwtf7/hianime-api) is an open-source REST wrapper for HiAnime/Aniwatch. Set `hianimeApi` in `js/config.js` to a CORS-enabled HTTPS deployment. The **HiAnime** tab (`js/api/hianime.js`) calls:
+
+- `GET /api/v2/hianime/search?q=…`
+- `GET /api/v2/hianime/anime/{animeId}/episodes`
+- `GET /api/v2/hianime/episode/servers?animeEpisodeId=…`
+- `GET /api/v2/hianime/episode/sources?animeEpisodeId=…&server=hd-1&category=sub|dub|raw`
+
+Sources (HLS/MP4), subtitle tracks, intro/outro markers and Referer are normalised; media URLs must pass `publicMediaUrl` (public HTTPS, no credentials/IPs/non-standard ports) and the worker/proxy requirements are the same as other direct-stream providers (CORS and Referer handling are controlled by the deployment). The tab is hidden until configured.
+
+### Companion open-source APIs (client-side, no config)
+
+These work directly from GitHub Pages, are optional and fail soft (the page remains usable if they are down):
+
+- **AniZip** (`api.ani.zip/mappings?anilist_id=…`, from [Fribb/anime-lists](https://github.com/Fribb/anime-lists)) — episode titles, thumbnails, overviews, air dates, runtimes and AniList→MAL/Kitsu/AniDB/TMDB/IMDb cross-IDs. Used by the watch page episode overview card, sidebar episode titles and MAL-keyed players (VidLink, BabaStream), and by AniSkip.
+- **AniSkip** (`api.aniskip.com/v2/skip-times/{malId}/{ep}?types[]=op&types[]=ed…`, from [lexesjan/aniskip](https://github.com/lexesjan/aniskip)) — community opening/ending intervals. Used for the Skip intro pill, auto-skip, outro skip and the `#aniskip-pill` badge.
+- **trace.moe** (`api.trace.moe/search?anilistInfo`, from [soruly/trace.moe](https://github.com/soruly/trace.moe)) — visual scene search from an uploaded image (POST, ≤25 MB) or HTTPS image URL. The Scene finder modal filters adult results unless the local 18+ setting is enabled and links matches to `#/watch/{anilistId}/{episode}`.
+
+Requests are sent directly with `credentials: 'omit'` and cached (AniZip 30 min, AniSkip 2 h). No API keys are embedded.
+
 ### AnimeGG provider (adapted from Kitsune)
 
 `streaming/worker.js` implements a small, separately deployed Cloudflare Worker. The search, series/episode parsing and stream extraction are adapted from Kitsune's AnimeGG provider at commit `cd05752f01d3365fdd5a600445703084383f3c78`; the MIT notice is in `streaming/LICENSE.kitsune`. This is one Kitsune provider, not the entire Kitsune app or all of its providers. Neurem does not contact the Kitsune website for this provider.
@@ -30,6 +78,16 @@ GitHub Pages cannot execute the worker. To use it with Pages:
 
 The worker fetches provider HTML, issues time-limited signed URLs for sources, and proxies MP4 or HLS manifests, keys, segments and range requests. The token secret is required; arbitrary client-supplied proxy URLs are not accepted. The worker rejects literal IPs, credentials, local hostnames, non-HTTPS URLs and non-standard ports; provider pages and signed HLS manifests still determine which upstream domains it contacts. Origin checks are not authentication: configure Cloudflare access controls, rate limits and usage limits as appropriate for your deployment. Provider HTML, mirrors, CORS, URLs, availability and episode numbering can change. Some HLS formats or servers may not work; live provider access was not tested in this sandbox.
 
+### AnimeHeaven & AniZone (streaming worker)
+
+The same `streamWorker` deployment also exposes:
+
+- `/animeheaven/search?q=…`, `/animeheaven/series?id=…`, `/animeheaven/watch?key=…` — searches AnimeHeaven, parses the series episode list and resolves a direct MP4 stream for the built-in player. Enabled automatically when `streamWorker` is configured (tab **AnimeHeaven**).
+- `/anizone/search?q=…`, `/anizone/series?slug=…`, `/anizone/watch?slug=…&episode=…` — AniZone search, episode list and an HLS stream plus multi-language subtitle tracks. Enabled automatically when `streamWorker` is configured (tab **AniZone**).
+- `/4animo?anilist=…&episode=…&audio=sub|dub` — enhanced 4Animo stream with captions and intro/outro markers (the 4Animo embed remains available without the worker).
+
+The parsers in `streaming/worker.js` are adapted from Anivexa-API conventions (see upstream acknowledgements there). Redeploy the worker to pick them up. Provider HTML, mirrors and availability can change without notice; the worker's SSRF protections and signed media proxy still apply.
+
 ### Senshi mirrors (adapted from Kitsune)
 
 The same worker exposes `/senshi?mal={id}&episode={number}&audio=sub|dub`, fetching Senshi's episode-embeds endpoint and returning validated HTTPS links for the `url`, `server2`, and `serverFM` fields (Senshi, StreamNin, and FileMoon). The watch tab looks up the title's AniList-provided MyAnimeList ID and lets users select returned mirrors. Update/redeploy the worker to use it; the repo does not include a hosted worker. Embed permissions, ads, CORS and subtitle/audio availability are controlled by the mirror. A GitHub Actions request to Senshi for a sample episode returned HTTP 403 without a CORS header; a deployed worker or other network may behave differently, but neither mirror playback nor bypass has been verified. These are embed fallbacks, not Kitsune's VidCloud stream extractor.
@@ -38,7 +96,7 @@ The same worker exposes `/senshi?mal={id}&episode={number}&audio=sub|dub`, fetch
 
 When configured by the site maintainer in `js/config.js`, the **More servers** tab speaks the Kitsune-compatible provider API contract: `/episodes/{anilistId}`, `/watch/{provider}/{anilistId}/{sub|dub}/{provider}-{episode}`, and `/proxy`. It displays reported providers and their individual mirrors and uses the configured API's proxy for HLS/MP4. The API base must be a trusted HTTPS URL ending in `/api`; viewers do not enter it. Nothing in this tab embeds the upstream website.
 
-The adapter recognizes all 12 providers listed below, but this repository does **not** contain or host their full server-side extractors. The API must already be separately deployed and must allow your Pages origin with CORS; its proxy and providers need their own access controls, network protections and rate limits. The upstream proxy accepts arbitrary URLs and must not be exposed publicly without hardening. Media URLs, required headers, encrypted playlists, ads and subtitles vary; this frontend forwards a referer and playlist key but not arbitrary provider headers, so some streams may fail. Provider discovery and switching are mock-tested only. Without a compatible backend, use Instant play.
+The adapter recognizes all 12 providers listed below, plus the 14 Anivexa-API provider slugs (see above), but this repository does **not** contain or host their full server-side extractors. The API must already be separately deployed and must allow your Pages origin with CORS; its proxy and providers need their own access controls, network protections and rate limits. The upstream proxy accepts arbitrary URLs and must not be exposed publicly without hardening. Media URLs, required headers, encrypted playlists, ads and subtitles vary; this frontend forwards a referer and playlist key but not arbitrary provider headers, so some streams may fail. Provider discovery and switching are mock-tested only. Without a compatible backend, use Instant play.
 
 ### MKissa anime and manga
 

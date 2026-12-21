@@ -1,10 +1,10 @@
-// Anime home: hero carousel, continue watching, curated rails.
+// Anime home: Obsidian Cinema hero carousel, Top 10 ranking, Continue Watching, Smart Recommendations, Bento hub & curated rails.
 
-import { html, render, $, $$, cleanAniHtml, plain, seasonLabel, on, timeAgo, fmtCountdown, fmtFuzzyDate, fmtTime } from '../util.js';
+import { html, render, $, $$, plain, seasonLabel, timeAgo, fmtCountdown, fmtFuzzyDate, fmtTime } from '../util.js';
 import { icon } from '../ui/icons.js';
-import { homeFeed, genreList, updatesFeed } from '../api/anilist.js';
-import { card, rail, fromAnime, continueCard, skelRail, errorBox, titleOf, fmtFormat } from '../ui/components.js';
-import { getHistory, getSettings, subscribe } from '../store.js';
+import { homeFeed, genreList, updatesFeed, recommendationsByGenres } from '../api/anilist.js';
+import { card, rail, fromAnime, continueCard, skelRail, errorBox, fmtFormat } from '../ui/components.js';
+import { getHistory, getSettings, allEntries, subscribe } from '../store.js';
 
 export default async function home(ctx) {
   ctx.setTitle('');
@@ -23,7 +23,8 @@ export default async function home(ctx) {
       ${heroSection(heroItems)}
       <div class="container">
         ${rankingSection(feed)}
-        ${hist.length ? rail({ title: 'Continue watching', sub: 'Pick up where you left off', items: hist.map(continueCard), land: true, id: 'continue' }) : ''}
+        ${hist.length ? rail({ title: 'Continue watching', sub: 'Pick up right where you paused', items: hist.map(continueCard), land: true, id: 'continue' }) : ''}
+        <div id="for-you-box"></div>
         <div id="updates-box"></div>
         ${quickLinks()}
         ${rail({ title: 'Airing now', sub: 'Currently releasing — with next-episode countdowns', href: '#/search?type=anime&status=RELEASING', items: feed.airing.map(fromAnime).map((i) => card(i)) })}
@@ -35,6 +36,7 @@ export default async function home(ctx) {
       </div>`);
     startHero(ctx);
     startRanking(ctx, feed);
+    loadForYou(ctx);
     loadUpdates(ctx);
     loadGenres(ctx);
   };
@@ -46,12 +48,15 @@ export default async function home(ctx) {
 function quickLinks() {
   const tiles = [
     ['flame', 'Recent episodes', 'Browse newest to oldest', '#/releases'],
+    ['camera', 'Scene finder', 'Match a screenshot via trace.moe', null, 'scene-search'],
     ['calendar', 'Airing schedule', 'Never miss an episode', '#/schedule'],
-    ['library', 'My list', 'Track what you watch', '#/library'],
+    ['barChart', 'My list & stats', 'Watch analytics & collections', '#/library'],
     ['gift', 'Free streaming', 'Official free sources & open video', '#/free'],
     ['book', 'Switch to manga', 'Read thousands of titles', '#/manga'],
   ];
-  return html`<div class="quick-tiles">${tiles.map(([ic, t, s, href]) => html`<a class="tile" href="${href}"><span class="tile-ic">${icon(ic)}</span><span><b>${t}</b><small>${s}</small></span></a>`)}</div>`;
+  return html`<div class="quick-tiles">${tiles.map(([ic, t, s, href, action]) => action
+    ? html`<button type="button" class="tile" data-action="${action}"><span class="tile-ic">${icon(ic)}</span><span><b>${t}</b><small>${s}</small></span></button>`
+    : html`<a class="tile" href="${href}"><span class="tile-ic">${icon(ic)}</span><span><b>${t}</b><small>${s}</small></span></a>`)}</div>`;
 }
 
 function heroSection(items) {
@@ -61,11 +66,12 @@ function heroSection(items) {
       const m = it.raw;
       const img = m.bannerImage || m.trailer?.thumbnail || m.coverImage?.extraLarge;
       const meta = [fmtFormat(m.format), m.episodes ? `${m.episodes} eps` : null, m.seasonYear, m.studios?.nodes?.[0]?.name].filter(Boolean);
+      const genres = (m.genres || []).slice(0, 3);
       return html`<div class="hero-slide ${i === 0 ? 'active' : ''}" data-i="${i}" aria-hidden="${i === 0 ? 'false' : 'true'}">
         <img class="hero-bg" ${i === 0 ? html`src="${img}" fetchpriority="high"` : html`data-hero-src="${img}" loading="lazy"`} alt="" referrerpolicy="no-referrer">
         <div class="hero-shade"></div>
         <div class="container hero-content">
-          <div class="hero-kicker"><span class="badge accent">${icon('flame')} #${i + 1} Trending</span>${it.score ? html`<span class="badge score">${icon('star')} ${it.score}</span>` : ''}</div>
+          <div class="hero-kicker"><span class="badge accent">${icon('flame')} #${i + 1} Spotlight</span>${it.score ? html`<span class="badge score">${icon('star')} ${it.score}</span>` : ''}${genres.map((g) => html`<span class="badge hero-genre">${g}</span>`)}</div>
           <h1 class="hero-title">${it.title}</h1>
           <div class="hero-meta">${meta.map((x, k) => html`${k ? html`<i></i>` : ''}<span>${x}</span>`)}</div>
           <p class="hero-desc clamp-3">${plain(m.description)}</p>
@@ -123,6 +129,31 @@ function startHero(ctx) {
   hero.addEventListener('touchend', (e) => { const dx = e.changedTouches[0].clientX - sx; if (Math.abs(dx) > 50) show(i + (dx < 0 ? 1 : -1)); play(); }, { passive: true });
   play();
   ctx.cleanup(stop);
+}
+
+async function loadForYou(ctx) {
+  const box = $('#for-you-box');
+  if (!box) return;
+  const entries = allEntries('anime');
+  if (!entries.length) return;
+  const counts = new Map();
+  for (const e of entries) for (const g of e.genres || []) counts.set(g, (counts.get(g) || 0) + 1);
+  const topGenres = [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([g]) => g);
+  if (!topGenres.length) return;
+  try {
+    const media = await recommendationsByGenres(topGenres);
+    if (!ctx.alive() || !box.isConnected) return;
+    const owned = new Set(entries.map((e) => String(e.id)));
+    const picks = media.filter((m) => !owned.has(String(m.id))).slice(0, 16);
+    if (!picks.length) return;
+    render(box, rail({
+      title: 'Picked for you',
+      sub: `Because you watch ${topGenres.join(' · ')}`,
+      href: `#/search?type=anime&genre=${encodeURIComponent(topGenres[0])}`,
+      items: picks.map(fromAnime).map((i) => card(i)),
+      id: 'for-you',
+    }));
+  } catch { /* optional personalization */ }
 }
 
 async function loadGenres(ctx) {

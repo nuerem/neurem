@@ -32,6 +32,7 @@ const P = {
   upload: '<path d="M12 16V5M7 9l5-5 5 5M5 20h14"/>',
   trash: '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>',
   fullscreen: '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>',
+  theater: '<rect x="2.5" y="5" width="19" height="14" rx="2.5"/><path d="M6.5 9h11v6h-11z"/>',
   pip: '<rect x="3" y="5" width="18" height="14" rx="2.5"/><rect x="12" y="11" width="7" height="5" rx="1" fill="currentColor" stroke="none"/>',
   volume: '<path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z" fill="currentColor"/><path d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/>',
   mute: '<path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z" fill="currentColor"/><path d="m16 9.5 5 5M21 9.5l-5 5"/>',
@@ -69,6 +70,12 @@ const P = {
   server: '<rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.1M7 16.5h.1"/>',
   gauge: '<path d="M12 21a9 9 0 1 1 9-9"/><path d="M12 12l4-3.5"/><path d="M3.5 17.5h17"/>',
   tag2: '<path d="M20.5 12.5 12 21l-9-9V3h9z"/><path d="M7.5 7.5h.1"/>',
+  camera: '<path d="M4 7.5h3.2L9 5h6l1.8 2.5H20a2 2 0 0 1 2 2V18a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9.5a2 2 0 0 1 2-2z"/><circle cx="12" cy="13.5" r="3.5"/>',
+  award: '<circle cx="12" cy="9" r="6"/><path d="M8.5 14 7 21l5-2.5L17 21l-1.5-7"/>',
+  folder: '<path d="M3 7a2 2 0 0 1 2-2h4.2l2 2.5H19a2 2 0 0 1 2 2V18a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
+  subtitles: '<rect x="2.5" y="5" width="19" height="14" rx="2.5"/><path d="M6.5 13h4M13.5 13h4M6.5 16h7"/>',
+  zap: '<path d="M13 2 4.5 13.5H12L11 22l8.5-11.5H12z"/>',
+  barChart: '<path d="M4 20h16M7 20v-7M12 20V8M17 20v-4"/>',
 };
 
 export function icon(name, cls = '') {

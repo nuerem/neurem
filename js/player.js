@@ -1,6 +1,5 @@
-// Lightweight custom video player (MP4 / WebM / HLS) with keyboard control, speed, quality, captions, PiP.
-// Used for the Internet Archive library, direct provider streams and the user's own links / local files.
-// Neurem: reliable subtitle loading, skip intro / outro, autoplay with muted fallback.
+// Lightweight custom video player (MP4 / WebM / HLS) with keyboard control, speed, quality, captions, PiP, Theater mode & AniSkip intro/outro.
+// Used for the Internet Archive library, direct provider streams and worker-extracted streams.
 
 import { html, esc, fmtClock, clamp, $, $$ } from './util.js';
 import { icon } from './ui/icons.js';
@@ -27,7 +26,6 @@ export function srtToVtt(srt) {
   const body = String(srt || '')
     .replace(/^\uFEFF/, '')
     .replace(/\r\n?/g, '\n')
-    // SRT uses comma decimals; VTT needs dots and 3-digit milliseconds.
     .replace(/(\d{1,2}:\d{2}(?::\d{2})?)[,.](\d{1,3})/g, (_, stamp, ms) => `${stamp}.${String(ms).padEnd(3, '0')}`)
     .trim();
   if (/^WEBVTT/i.test(body)) return body;
@@ -42,7 +40,7 @@ function shortTag(entry) {
 
 export function createPlayer(host, opts = {}) {
   const { src, poster, subtitle, format, crossOrigin = false, startAt = 0, onProgress, onEnded, onError, autoplay = false, label = '',
-    introEnd = 0, autoSkipIntro = false, outroStart = 0, onOutroStart } = opts;
+    introStart = 0, introEnd = 0, autoSkipIntro = false, outroStart = 0, outroEnd = 0, onOutroStart, onTheaterToggle, theater = false } = opts;
   host.innerHTML = html`<div class="vp" tabindex="0" aria-label="${label || 'Video player'}">
     <video playsinline webkit-playsinline preload="metadata" ${poster ? html`poster="${poster}"` : ''}></video>
     <button type="button" class="vp-native-toggle" hidden aria-pressed="false">TV controls</button>
@@ -62,6 +60,7 @@ export function createPlayer(host, opts = {}) {
         <button data-c="cc" class="vp-txt" hidden aria-label="Subtitles">CC</button>
         <button data-c="quality" class="vp-txt" hidden aria-label="Quality">Auto</button>
         <button data-c="speed" class="vp-txt" aria-label="Playback speed">1×</button>
+        ${onTheaterToggle ? html`<button data-c="theater" aria-label="Theater mode" aria-pressed="${theater ? 'true' : 'false'}" title="Theater mode (T)">${icon('theater')}</button>` : ''}
         <button data-c="pip" aria-label="Picture in picture" title="Picture in picture">${icon('pip')}</button>
         <button data-c="full" aria-label="Fullscreen" title="Fullscreen (F)">${icon('fullscreen')}</button>
       </div>
@@ -70,7 +69,7 @@ export function createPlayer(host, opts = {}) {
   const root = $('.vp', host);
   const v = $('video', root);
   if (crossOrigin) v.crossOrigin = 'anonymous';
-  const range = $('.vp-range', root), volRange = $('.vp-volrange', root), time = $('.vp-time', root);
+  const range = $('.vp-range', root), volRange = $('.vp-volrange', root), time = $('.vp-time', root), tip = $('.vp-tip', root);
   const buf = $('.vp-buf', root), spin = $('.vp-spin', root), msg = $('.vp-msg', root), big = $('.vp-bigplay', root);
   const btn = (n) => $(`[data-c="${n}"]`, root), nativeToggle = $('.vp-native-toggle', root);
   const skipBtn = $('.vp-skip', root), unmuteBtn = $('.vp-unmute', root);
@@ -87,14 +86,12 @@ export function createPlayer(host, opts = {}) {
   const setIcon = (b, name) => { b.innerHTML = icon(name).toString(); };
   const showMsg = (t) => { msg.hidden = !t; msg.textContent = t || ''; };
   const fail = (text) => { spin.hidden = true; showMsg(text); onError?.(text); };
-  // Old TV browsers sometimes return no Promise from play(); others reject or throw.
   const requestPlay = (quiet = false) => {
     try {
       const result = v.play();
       if (result && typeof result.catch === 'function') result.catch(() => { if (!destroyed && !quiet && v.paused) fail('Playback could not start. Try TV controls, another source, or a compatible video format.'); });
     } catch { if (!quiet) fail('Playback could not start. Try TV controls, another source, or a compatible video format.'); }
   };
-  // Autoplay is often blocked unmuted; fall back to muted playback with a sound chip.
   const autoplayStart = () => {
     if (!autoplay || destroyed) return;
     const tryPlay = () => { try { return v.play(); } catch { return Promise.reject(new Error('blocked')); } };
@@ -153,13 +150,9 @@ export function createPlayer(host, opts = {}) {
     btn('cc').title = showing.length > 0 ? `Subtitles: ${showing[0].label}. Click to change` : 'Subtitles: off. Click to enable';
   };
   const notifySubs = (text) => {
-    // Subtle, non-fatal: keep playback going but tell the viewer captions failed.
     if (subs.length) return;
     showMsg(text);
   };
-  // TV browsers (and some throttled desktop engines) silently flip dynamically
-  // added tracks back to 'disabled' for a while. Track the viewer's intent and
-  // re-assert it on a schedule and at playback milestones until it sticks.
   const wantCaption = (record) => {
     record.wanted = true;
     try { if (record.track.mode !== 'showing') record.track.mode = 'showing'; } catch { /* track gone */ }
@@ -171,7 +164,6 @@ export function createPlayer(host, opts = {}) {
   };
   const cycleCaptions = () => {
     if (!subs.length) return;
-    // Cycle: showing one → next one → … → all off → first one.
     const showing = subs.findIndex((s) => s.track.mode === 'showing');
     subs.forEach((s) => { s.wanted = false; s.track.mode = 'hidden'; });
     const next = showing + 1;
@@ -186,8 +178,6 @@ export function createPlayer(host, opts = {}) {
     item.label = item.label || 'Subtitles';
     item.lang = item.lang || 'en';
     let href = item.url;
-    // Load the cue text ourselves so SRT can be converted, providers without CORS
-    // can be reached through the relay, and the file is re-served same-origin.
     try {
       let text = await fetchTextWithRelay(item.url);
       if (!/^\uFEFF?\s*WEBVTT/i.test(text)) text = srtToVtt(text);
@@ -197,19 +187,15 @@ export function createPlayer(host, opts = {}) {
       href = b;
     } catch {
       if (/\.srt(\?|#|$)/i.test(item.url)) {
-        // SRT cannot be shown without converting it first.
         notifySubs('Subtitles could not be loaded (the provider blocked them).');
         return;
       }
-      // A cross-origin VTT <track> needs CORS too, but try anyway — it is the only shot.
     }
     const tr = document.createElement('track');
     tr.kind = 'subtitles'; tr.label = item.label; tr.srclang = item.lang; tr.src = href;
     tr.default = item.default !== false;
     const record = { track: tr, label: item.label, lang: item.lang, wanted: item.default !== false };
     tr.addEventListener('load', () => {
-      // `default` on a dynamically added track is unreliable across browsers —
-      // force showing mode so captions actually appear.
       if (record.wanted) wantCaption(record);
       syncCc();
     });
@@ -222,29 +208,43 @@ export function createPlayer(host, opts = {}) {
     if (record.wanted) wantCaption(record);
     syncCc();
   }
-  // Assert the caption intent until it sticks (TV-safe) and around events where
-  // engines have been seen to reset track modes.
   for (const ms of [250, 900, 2200, 5000, 9000]) setTimeout(assertCaptions, ms);
   v.addEventListener('loadedmetadata', assertCaptions);
   v.addEventListener('play', assertCaptions);
 
-  /* ----- intro / outro ----- */
-  const introLength = Number.isFinite(Number(introEnd)) && Number(introEnd) > 10 ? Number(introEnd) : 0;
+  /* ----- intro / outro (provider markers + AniSkip) ----- */
+  const opStart = Number.isFinite(Number(introStart)) && Number(introStart) >= 0 ? Number(introStart) : 0;
+  const introLength = Number.isFinite(Number(introEnd)) && Number(introEnd) > opStart + 5 ? Number(introEnd) : 0;
   const outroAt = Number.isFinite(Number(outroStart)) && Number(outroStart) > 30 ? Number(outroStart) : 0;
-  let introDone = !introLength, outroFired = !outroAt;
-  const syncSkip = () => {
+  const outroFinish = Number.isFinite(Number(outroEnd)) && Number(outroEnd) > outroAt + 5 ? Number(outroEnd) : 0;
+  let introDone = !introLength, outroFired = !outroAt, outroSkipped = !outroFinish;
+  const activeSkipMode = () => {
     const t = v.currentTime || 0;
-    const inIntro = introLength && !introDone && t >= 0.5 && t < introLength - 2;
-    skipBtn.hidden = !inIntro;
+    if (introLength && !introDone && t >= Math.max(0.5, opStart) && t < introLength - 2) return 'intro';
+    if (outroFinish && !outroSkipped && t >= outroAt && t < outroFinish - 2) return 'outro';
+    return null;
   };
-  const skipIntro = () => {
-    if (!introLength) return;
-    introDone = true;
-    skipBtn.hidden = true;
-    try { v.currentTime = Math.min(introLength, (v.duration || introLength) - 1); } catch { /* stream not seekable yet */ }
-    bumpControls();
+  const syncSkip = () => {
+    const mode = activeSkipMode();
+    skipBtn.hidden = !mode;
+    if (mode === 'intro') skipBtn.innerHTML = 'Skip intro <kbd>S</kbd>';
+    else if (mode === 'outro') skipBtn.innerHTML = 'Skip outro <kbd>S</kbd>';
   };
-  skipBtn.addEventListener('click', skipIntro);
+  const skipSegment = () => {
+    const mode = activeSkipMode();
+    if (mode === 'intro') {
+      introDone = true;
+      skipBtn.hidden = true;
+      try { v.currentTime = Math.min(introLength, (v.duration || introLength) - 1); } catch { /* stream not seekable yet */ }
+      bumpControls();
+    } else if (mode === 'outro') {
+      outroSkipped = true;
+      skipBtn.hidden = true;
+      try { v.currentTime = Math.min(outroFinish, (v.duration || outroFinish) - 0.5); } catch { /* stream not seekable yet */ }
+      bumpControls();
+    }
+  };
+  skipBtn.addEventListener('click', skipSegment);
 
   /* ----- state ----- */
   const paint = () => {
@@ -264,17 +264,14 @@ export function createPlayer(host, opts = {}) {
   };
   v.addEventListener('loadedmetadata', () => {
     if (startAt > 5 && startAt < v.duration - 15) v.currentTime = startAt;
-    // Resuming past the intro should not re-arm the skip pill.
     if (introLength && (v.currentTime || 0) >= introLength - 2) introDone = true;
     paint(); syncSkip();
   });
   v.addEventListener('timeupdate', () => {
     paint();
     const t = v.currentTime || 0;
-    if (introLength && !introDone) {
-      if (autoSkipIntro && t >= 1 && t < introLength - 3) skipIntro();
-      else syncSkip();
-    }
+    if (introLength && !introDone && autoSkipIntro && t >= Math.max(1, opStart) && t < introLength - 3) skipSegment();
+    else syncSkip();
     if (outroAt && !outroFired && t >= outroAt) { outroFired = true; onOutroStart?.(); }
     if (Date.now() - lastSave > 5000 && v.duration) { lastSave = Date.now(); onProgress?.(v.currentTime, v.duration); }
   });
@@ -297,6 +294,19 @@ export function createPlayer(host, opts = {}) {
     if (!v.muted) unmuteBtn.hidden = true;
     try { localStorage.setItem('nx:vol', String(v.volume)); localStorage.setItem('nx:muted', v.muted ? '1' : '0'); } catch { /* storage may be disabled */ }
   });
+
+  /* ----- seek tooltip ----- */
+  const seekWrap = $('.vp-seek', root);
+  seekWrap.addEventListener('mousemove', (e) => {
+    const d = v.duration || 0;
+    if (!d) { tip.hidden = true; return; }
+    const rect = range.getBoundingClientRect();
+    const frac = clamp((e.clientX - rect.left) / (rect.width || 1), 0, 1);
+    tip.textContent = fmtClock(frac * d);
+    tip.style.left = `${frac * 100}%`;
+    tip.hidden = false;
+  });
+  seekWrap.addEventListener('mouseleave', () => { tip.hidden = true; });
 
   /* ----- controls ----- */
   const toggle = () => (v.paused ? requestPlay() : v.pause());
@@ -333,6 +343,7 @@ export function createPlayer(host, opts = {}) {
     else if (c === 'fwd') skip(10);
     else if (c === 'mute') v.muted = !v.muted;
     else if (c === 'full') fullscreen();
+    else if (c === 'theater' && onTheaterToggle) { const next = onTheaterToggle(); b.setAttribute('aria-pressed', String(!!next)); }
     else if (c === 'pip') { if (document.pictureInPictureElement) document.exitPictureInPicture(); else v.requestPictureInPicture?.().catch(() => {}); }
     else if (c === 'speed') { speedI = (speedI + 1) % SPEEDS.length; v.playbackRate = SPEEDS[speedI]; b.textContent = `${SPEEDS[speedI]}×`; }
     else if (c === 'cc') cycleCaptions();
@@ -347,7 +358,6 @@ export function createPlayer(host, opts = {}) {
   const onFullscreen = () => root.classList.toggle('is-full', document.fullscreenElement === root);
   document.addEventListener('fullscreenchange', onFullscreen);
 
-  /* keyboard — active when the player (or page body) has focus */
   const onKey = (e) => {
     const t = e.target;
     if (e.defaultPrevented || (t !== document.body && t !== root && t !== v)) return;
@@ -357,7 +367,7 @@ export function createPlayer(host, opts = {}) {
     }
     if (t === document.body && document.documentElement.dataset.tvMode === 'on' && /^Arrow/.test(e.key)) return;
     if (e.ctrlKey || e.metaKey || e.altKey) return;
-    if (document.getElementById('palette') || document.getElementById('shortcuts')) return;
+    if (document.getElementById('palette') || document.getElementById('shortcuts') || document.getElementById('scene-search')) return;
     const codes = { 13: 'enter', 415: 'mediaplay', 19: 'mediapause', 179: 'mediaplaypause', 412: 'mediarewind', 417: 'mediafastforward' };
     const k = (e.key && e.key !== 'Unidentified' ? e.key : codes[e.keyCode] || '').toLowerCase();
     let used = true;
@@ -370,7 +380,8 @@ export function createPlayer(host, opts = {}) {
     else if (k === 'arrowright') skip(5);
     else if (k === 'j') skip(-10);
     else if (k === 'l') skip(10);
-    else if (k === 's' && !skipBtn.hidden) skipIntro();
+    else if (k === 's' && !skipBtn.hidden) skipSegment();
+    else if (k === 't' && onTheaterToggle) onTheaterToggle();
     else if (k === 'arrowup') { v.volume = clamp(v.volume + 0.05, 0, 1); }
     else if (k === 'arrowdown') { v.volume = clamp(v.volume - 0.05, 0, 1); }
     else if (k === 'm') v.muted = !v.muted;
@@ -386,7 +397,7 @@ export function createPlayer(host, opts = {}) {
 
   return {
     video: v,
-    skipIntro,
+    skipIntro: skipSegment,
     destroy() {
       destroyed = true;
       clearTimeout(hideT); clearTimeout(stallT);

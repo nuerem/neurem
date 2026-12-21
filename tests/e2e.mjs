@@ -60,7 +60,31 @@ async function mockNetwork(page) {
     // Public CORS relays stay offline in tests so provider-failure paths are
     // deterministic on runners with real internet access.
     if (['api.allorigins.win', 'r.jina.ai', 'api.codetabs.com', 'corsproxy.io'].includes(u.hostname)) return req.respond({ status: 503, contentType: 'text/plain', body: 'relay offline in tests' });
-    if (['supaplay.fun', 'aniembed.se', 'www.moviesnexus.fun', 'megavid.buzz', 'shonen.to'].includes(u.hostname)) return req.respond({ status: 200, contentType: 'text/html', body: '<html><body>Episode player mock</body></html>' });
+    if (['supaplay.fun', 'aniembed.se', 'www.moviesnexus.fun', 'megavid.buzz', 'shonen.to', 'vidlink.pro', 'ani.pm', 'babastream.top', 'cdn.4animo.xyz', 'vidnest.fun', 'anilink.cc'].includes(u.hostname)) return req.respond({ status: 200, contentType: 'text/html', body: '<html><body>Episode player mock</body></html>' });
+    // Companion open-source APIs: AniZip metadata, AniSkip timings, trace.moe scene search.
+    if (u.hostname === 'api.ani.zip' && u.pathname === '/mappings') {
+      const id = Number(u.searchParams.get('anilist_id'));
+      return req.respond(json(id === 1000 ? {
+        mappings: { mal_id: 5000, kitsu_id: 4000, anidb_id: 1, themoviedb_id: 900, imdb_id: 'tt900' },
+        episodes: {
+          1: { episodeNumber: 1, title: { en: 'The Journey Begins', 'x-jat': 'Tabidachi' }, image: 'https://img.anilist.test/ep1.jpg', overview: 'Mock episode one synopsis from AniZip.', airDate: '2023-09-29', runtime: 24, rating: 8.4 },
+          2: { episodeNumber: 2, title: { en: 'Second Steps' }, image: 'https://img.anilist.test/ep2.jpg', overview: 'Mock episode two synopsis.', airDate: '2023-10-06', runtime: 24, rating: 8.1 },
+        },
+      } : { mappings: {}, episodes: {} }));
+    }
+    if (u.hostname === 'api.aniskip.com' && u.pathname.startsWith('/v2/skip-times/')) {
+      const [, , , mal, ep] = u.pathname.split('/');
+      return req.respond(json(Number(mal) === 5000 && Number(ep) === 1 ? { found: true, results: [
+        { skipType: 'op', interval: { startTime: 12.5, endTime: 102.5 } },
+        { skipType: 'ed', interval: { startTime: 1300, endTime: 1390 } },
+      ] } : { found: false, results: [] }));
+    }
+    if (u.hostname === 'api.trace.moe' && u.pathname === '/search') {
+      return req.respond(json({ result: [
+        { anilist: { id: 1000, title: { romaji: 'Mock Frieren', english: 'Mock Frieren: Beyond Journey', native: 'Mock' }, isAdult: false }, episode: 2, from: 61.2, to: 63.1, similarity: 0.9512, image: 'https://img.anilist.test/scene-hd.jpg', video: 'https://img.anilist.test/scene-hd.mp4' },
+        { anilist: { id: 1099, title: { romaji: 'Adult Mock' }, isAdult: true }, episode: 1, from: 10, to: 12, similarity: 0.9, image: 'https://img.anilist.test/adult.jpg' },
+      ] }));
+    }
     if (u.hostname === 'api.aniweeb.net') return req.respond({ status: 200, contentType: 'text/html', body: '<html><body>Aniweeb episode mock</body></html>' });
     if (u.hostname === 'megaplay.buzz') return req.respond({ status: 200, contentType: 'text/html', body: '<html><body>Episode player mock</body></html>' });
     if (u.hostname === 'kitsune-api.test' && u.pathname === '/api/episodes/mkissa/1000') return req.respond(json({ providers: { mkissa: { episodes: { sub: [{ id: 'watch/mkissa/1000/sub/mkissa-1', number: 1 }] } } } }));
@@ -447,6 +471,144 @@ try {
   check('watch source tabs support keyboard navigation', await (async () => {
     await page.focus('#tabs [role="tab"][aria-selected="true"]'); await page.keyboard.press('End');
     return (await page.$eval('#tabs [data-src="library"]', (e) => e.getAttribute('aria-selected'))) === 'true';
+  })());
+  let playerProblems = [];
+  check('new open-source players: VidLink, 4Animo, VidNest · Pahe, AniLink, Ani.pm and BabaStream', await (async () => {
+    await visit('/watch/1000/1', '#tabs [data-src]');
+    const ids = await page.$$eval('#tabs [data-src]', (tabs) => tabs.map((tab) => tab.dataset.src));
+    const wanted = ['vidlink', 'fouranimo', 'vidnest_pahe', 'anilink', 'anipm', 'babastream'];
+    if (!wanted.every((id) => ids.includes(id))) playerProblems.push(`missing tabs: ${wanted.filter((id) => !ids.includes(id)).join(',')} in [${ids.join(',')}]`);
+    if (ids.slice(0, 4).join(',') !== 'instant,supaplay,megavid,aniweeb') playerProblems.push(`baseline tabs changed: [${ids.slice(0, 4).join(',')}]`);
+    // VidLink: MAL-keyed, sandboxed, Sub/Dub/Hindi.
+    await page.$eval('[data-src="vidlink"]', (e) => e.click());
+    await page.waitForSelector('#stage iframe');
+    const vl = await page.$eval('#stage iframe', (f) => { const u = new URL(f.src); return { host: u.hostname, path: u.pathname, fallback: u.searchParams.get('fallback'), next: u.searchParams.get('nextbutton'), color: u.searchParams.get('primaryColor'), sandbox: f.getAttribute('sandbox') || '' }; });
+    if (vl.host !== 'vidlink.pro' || vl.path !== '/anime/5000/1/sub' || vl.fallback !== 'true' || vl.next !== 'true' || !/^[0-9a-f]{6}$/.test(vl.color || '') || !vl.sandbox.includes('allow-scripts') || vl.sandbox.includes('allow-popups')) playerProblems.push(`vidlink: ${JSON.stringify(vl)}`);
+    await page.$eval('[data-vidlink-audio="hindi"]', (e) => e.click());
+    const vlHindi = await page.$eval('#stage iframe', (f) => new URL(f.src).pathname === '/anime/5000/1/hindi');
+    const vlHash = await page.evaluate(() => location.hash);
+    if (!vlHindi || !vlHash.includes('?src=vidlink')) playerProblems.push(`vidlink hindi/hash: ${vlHindi} ${vlHash}`);
+    // 4Animo embed (no worker configured in this run).
+    await page.$eval('[data-src="fouranimo"]', (e) => e.click());
+    await page.waitForSelector('#stage iframe');
+    const four = await page.$eval('#stage iframe', (f) => { const u = new URL(f.src); return { host: u.hostname, path: u.pathname, sandbox: f.getAttribute('sandbox') || '' }; });
+    if (four.host !== 'cdn.4animo.xyz' || four.path !== '/embed/ani/1000/1/sub' || !four.sandbox) playerProblems.push(`fouranimo: ${JSON.stringify(four)}`);
+    // VidNest · Pahe and AniLink.
+    await page.$eval('[data-src="vidnest_pahe"]', (e) => e.click());
+    const vp = await page.$eval('#stage iframe', (f) => new URL(f.src).hostname + new URL(f.src).pathname);
+    await page.$eval('[data-src="anilink"]', (e) => e.click());
+    const al = await page.$eval('#stage iframe', (f) => { const u = new URL(f.src); return { base: u.hostname + u.pathname, variant: u.searchParams.get('variant'), autoplay: u.searchParams.get('autoplay') }; });
+    if (vp !== 'vidnest.fun/animepahe/1000/1/sub' || al.base !== 'anilink.cc/watch/1000/1' || al.variant !== 'sub' || al.autoplay !== '1') playerProblems.push(`vidnest_pahe/anilink: ${vp} ${JSON.stringify(al)}`);
+    // Ani.pm: unsandboxed by default, hardsub toggle, opt-in protection + retry.
+    await page.$eval('[data-src="anipm"]', (e) => e.click());
+    await page.waitForSelector('#stage iframe');
+    const pm = await page.$eval('#stage iframe', (f) => ({ src: f.src, sandbox: f.hasAttribute('sandbox') }));
+    if (pm.src !== 'https://ani.pm/embed/ani/1000/1/sub' || pm.sandbox) playerProblems.push(`anipm initial: ${JSON.stringify(pm)}`);
+    await page.$eval('[data-anipm-hardsub]', (e) => e.click());
+    const pmHard = await page.$eval('#stage iframe', (f) => f.src === 'https://ani.pm/embed/ani/1000/1/sub?hardsub=1');
+    if (!pmHard) playerProblems.push(`anipm hardsub: ${await page.$eval('#stage iframe', (f) => f.src)}`);
+    await page.$eval('[data-anipm-protect]', (e) => e.click());
+    const pmWarn = await page.$eval('#player-notice', (e) => e.textContent.includes('sandboxed'));
+    const pmSandboxed = await page.$eval('#stage iframe', (f) => (f.getAttribute('sandbox') || '').includes('allow-scripts'));
+    if (!pmWarn || !pmSandboxed) playerProblems.push(`anipm protect: warn=${pmWarn} sandbox=${pmSandboxed}`);
+    await page.$eval('[data-allow-anipm]', (e) => e.click());
+    const pmReset = await page.$eval('#stage iframe', (f) => !f.hasAttribute('sandbox'));
+    await page.$eval('[data-anipm-audio="dub"]', (e) => e.click());
+    const pmDub = await page.$eval('#stage iframe', (f) => new URL(f.src).pathname === '/embed/ani/1000/1/dub');
+    if (!pmReset || !pmDub) playerProblems.push(`anipm reset/dub: reset=${pmReset} dub=${pmDub} src=${await page.$eval('#stage iframe', (f) => f.src)}`);
+    // BabaStream: MAL-keyed, sandboxed, audio choice.
+    await page.$eval('[data-src="babastream"]', (e) => e.click());
+    await page.waitForSelector('#stage iframe');
+    const baba = await page.$eval('#stage iframe', (f) => { const u = new URL(f.src); return { host: u.hostname, path: u.pathname, sandbox: f.getAttribute('sandbox') || '' }; });
+    if (baba.host !== 'babastream.top' || baba.path !== '/embed/5000/1/sub' || !baba.sandbox) playerProblems.push(`babastream: ${JSON.stringify(baba)}`);
+    await page.$eval('[data-baba-audio="dub"]', (e) => e.click());
+    const babaDub = await page.$eval('#stage iframe', (f) => new URL(f.src).pathname === '/embed/5000/1/dub');
+    const babaHash = await page.evaluate(() => location.hash);
+    if (!babaDub || !babaHash.includes('?src=babastream')) playerProblems.push(`babastream dub/hash: ${babaDub} ${babaHash} src=${await page.$eval('#stage iframe', (f) => f.src)}`);
+    return playerProblems.length === 0;
+  })(), playerProblems.join(' | '));
+  let companionDetail = '';
+  check('AniZip episode card and AniSkip timings enrich the watch page', await (async () => {
+    await visit('/watch/1000/1', '#ep-overview');
+    await page.waitForSelector('#ep-overview .ep-meta-card', { timeout: 6000 });
+    await page.waitForFunction(() => document.querySelector('#aniskip-pill')?.textContent.includes('AniSkip'), { timeout: 6000 });
+    const overview = await page.$eval('#ep-overview .ep-meta-card', (el) => el.textContent);
+    const upNext = await page.$eval('#up-next .up-next-copy small', (el) => el.textContent);
+    const nextTitle = await page.$eval('.ep-row[data-ep="2"] .t', (el) => el.textContent);
+    const pill = await text('#aniskip-pill');
+    companionDetail = JSON.stringify({ overview, upNext, nextTitle, pill });
+    // AniZip fills the overview card; AniList's official episode titles keep precedence on rows and up-next.
+    return overview.includes('The Journey Begins') && overview.includes('Mock episode one synopsis from AniZip') && overview.includes('24 min')
+      && overview.includes('2023-09-29') && pill.includes('OP/ED') && upNext === 'Chapter title 2' && nextTitle === 'Chapter title 2';
+  })(), companionDetail);
+  check('theater mode hides the episode side rail and keeps a persisted toggle', await (async () => {
+    await visit('/watch/1000/1', '#theater-toggle');
+    const before = await page.$eval('.watch-side', (el) => getComputedStyle(el).display !== 'none');
+    await page.click('#theater-toggle');
+    const on = await page.evaluate(async () => {
+      const s = await import('./js/store.js');
+      return document.querySelector('.watch-page').classList.contains('watch-theater') && getComputedStyle(document.querySelector('.watch-side')).display === 'none' && document.querySelector('#theater-toggle').getAttribute('aria-pressed') === 'true' && s.getSettings().theaterMode === true && document.documentElement.scrollWidth <= innerWidth + 1;
+    });
+    await visit('/watch/1000/1', '.watch-page');
+    const persisted = await page.$eval('.watch-page', (el) => el.classList.contains('watch-theater'));
+    await page.click('#theater-toggle');
+    const off = await page.evaluate(async () => {
+      const s = await import('./js/store.js');
+      return !document.querySelector('.watch-page').classList.contains('watch-theater') && s.getSettings().theaterMode === false && getComputedStyle(document.querySelector('.watch-side')).display !== 'none';
+    });
+    return before && on && persisted && off;
+  })());
+  check('caption studio and episode notes save locally', await (async () => {
+    await visit('/watch/1000/1', '#watch-notes');
+    await page.$eval('#watch-notes', (el) => { el.open = true; });
+    await page.click('[data-capsize="large"]');
+    await page.click('[data-capbg="solid"]');
+    const styled = await page.evaluate(async () => {
+      const s = await import('./js/store.js');
+      return document.documentElement.dataset.captionSize === 'large' && document.documentElement.dataset.captionBg === 'solid' && s.getSettings().captionSize === 'large' && s.getSettings().captionBg === 'solid';
+    });
+    await page.type('#ep-note-input', 'Remember the gate');
+    await page.waitForFunction(() => (JSON.parse(localStorage.getItem('nx:notes') || '{}'))['1000:1'] === 'Remember the gate', { timeout: 3000 });
+    const note = await page.$eval('#ep-note-input', (el) => el.value);
+    await page.click('[data-capsize="normal"]');
+    await page.click('[data-capbg="soft"]');
+    return styled && note === 'Remember the gate' && await page.evaluate(async () => {
+      const s = await import('./js/store.js');
+      s.setNote('1000', 1, '');
+      return s.getSettings().captionSize === 'normal' && s.getSettings().captionBg === 'soft';
+    });
+  })());
+  check('scene finder matches a screenshot via trace.moe', await (async () => {
+    await visit('/', '.hero-slide.active');
+    await page.$eval('[data-action="scene-search"]', (e) => e.click());
+    await page.waitForSelector('#scene-search .scene-modal');
+    const adultHidden = await page.evaluate(() => document.body.classList.contains('no-scroll'));
+    await page.$eval('#scene-url', (el) => { el.value = 'https://img.anilist.test/scene.png'; });
+    await page.$eval('#scene-form', (el) => el.requestSubmit());
+    await page.waitForSelector('#scene-results .scene-hit', { timeout: 6000 });
+    const hits = await page.$$eval('#scene-results .scene-hit', (els) => els.map((el) => ({ text: el.textContent, href: el.querySelector('a.primary')?.getAttribute('href'), poster: el.querySelector('video')?.getAttribute('poster') || '' })));
+    await page.$eval('#scene-search [data-close]', (e) => e.click());
+    const closed = !(await page.$('#scene-search'));
+    const trace = networkRequests.find((r) => r.startsWith('https://api.trace.moe/search?anilistInfo&url=')) || '';
+    return adultHidden && closed && hits.length === 1 && hits[0].text.includes('Mock Frieren: Beyond Journey') && hits[0].text.includes('95.1% match') && hits[0].href === '#/watch/1000/2' && hits[0].poster === 'https://img.anilist.test/scene-hd.jpg' && trace.includes(encodeURIComponent('https://img.anilist.test/scene.png'));
+  })());
+  check('local collections can be created, filled and removed', await (async () => {
+    await visit('/library', '.col-shelf');
+    await page.type('#col-name', 'Comfort Watch');
+    await page.$eval('#col-new', (f) => f.requestSubmit());
+    await page.waitForSelector('[data-col-card="Comfort Watch"]', { timeout: 4000 });
+    await page.evaluate(async () => {
+      const s = await import('./js/store.js');
+      s.saveEntry('anime', '777777', { status: 'current', progress: 3 }, { title: 'Collection Test Title', cover: '' });
+      s.toggleCollectionItem('Favorites', 'anime:777777');
+    });
+    await page.waitForFunction(() => document.querySelector('[data-col-card="Favorites"] .col-chip a')?.textContent.includes('Collection Test Title'), { timeout: 4000 });
+    await page.$eval('[data-col-card="Favorites"] [data-col-rm="anime:777777"]', (e) => e.click());
+    await page.waitForFunction(() => !document.querySelector('[data-col-card="Favorites"] [data-col-rm="anime:777777"]'), { timeout: 4000 });
+    await page.$eval('[data-col-del="Comfort Watch"]', (e) => e.click());
+    await page.waitForFunction(() => !document.querySelector('[data-col-card="Comfort Watch"]'), { timeout: 4000 });
+    const cleaned = await page.evaluate(async () => { const s = await import('./js/store.js'); s.removeEntry('anime', '777777'); return !s.collectionsForItem('anime:777777').length && !Object.hasOwn(s.getCollections(), 'Comfort Watch'); });
+    return cleaned;
   })());
   mockProviderEndpoints = true;
   await visit('/watch/1000/1', '#stage iframe');

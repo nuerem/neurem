@@ -2,7 +2,7 @@
 
 import { html, render, $, $$, on, download, fmtNum, timeAgo, titleCase } from '../util.js';
 import { icon } from '../ui/icons.js';
-import { allEntries, saveEntry, removeEntry, STATUSES, statusLabel, subscribe, getHistory, removeHistory, exportAll, importAll } from '../store.js';
+import { allEntries, saveEntry, removeEntry, STATUSES, statusLabel, subscribe, getHistory, removeHistory, exportAll, importAll, getCollections, createCollection, deleteCollection, toggleCollectionItem } from '../store.js';
 import { continueCard, rail, toast, emptyBox, PLACEHOLDER } from '../ui/components.js';
 import { mediaByIds } from '../api/anilist.js';
 
@@ -25,6 +25,16 @@ export default async function library(ctx) {
     const chs = allEntries('manga').reduce((n, e) => n + (e.progress || 0), 0);
     const scored = all.filter((e) => e.score);
     const mean = scored.length ? (scored.reduce((n, e) => n + e.score, 0) / scored.length).toFixed(1) : '–';
+    const cols = getCollections();
+    const colNames = Object.keys(cols);
+    const colItem = (key, name) => {
+      const split = key.indexOf(':');
+      const t = split > 0 ? key.slice(0, split) : 'anime';
+      const id = split > 0 ? key.slice(split + 1) : key;
+      const e = allEntries(t).find((x) => String(x.id) === id);
+      const href = t === 'manga' ? `#/manga/${id}` : `#/anime/${id}`;
+      return html`<span class="chip col-chip"><a href="${href}">${e?.title || key}</a><button type="button" data-col-rm="${key}" data-col-name="${name}" aria-label="Remove from ${name}" title="Remove from ${name}">${icon('x')}</button></span>`;
+    };
 
     ctx.render(html`<div class="container page">
       <div class="search-head"><div><h1 class="page-title">My list</h1><p class="muted">Saved in this browser — no account needed. Back it up from Settings.</p></div>
@@ -40,6 +50,16 @@ export default async function library(ctx) {
       </div>
 
       ${hist.length ? rail({ title: type === 'anime' ? 'Continue watching' : 'Continue reading', items: hist.map(continueCard), land: true }) : ''}
+
+      <div class="section col-shelf glass">
+        <div class="col-head"><div><h2>Collections</h2><p class="muted">Curate local shelves — use the ＋ button on any title and pick a collection.</p></div>
+          <form id="col-new" class="col-new"><label class="sr-only" for="col-name">New collection name</label><input class="input" id="col-name" maxlength="40" placeholder="New collection name…" autocomplete="off"><button class="btn sm primary">${icon('plus')} Create</button></form>
+        </div>
+        <div class="col-grid">${colNames.map((name) => { const items = Array.isArray(cols[name]) ? cols[name] : []; return html`<div class="col-card" data-col-card="${name}">
+          <div class="row col-card-head"><b>${icon('folder')} ${name}</b><span class="muted">${items.length} item${items.length === 1 ? '' : 's'}</span><span class="spacer"></span>${['Favorites', 'Rewatch Queue'].includes(name) ? '' : html`<button type="button" class="icon-btn sm" data-col-del="${name}" aria-label="Delete collection ${name}" title="Delete collection">${icon('trash')}</button>`}</div>
+          <div class="row col-items">${items.length ? items.map((key) => colItem(key, name)) : html`<span class="muted">Empty — add titles from any card’s ＋ menu.</span>`}</div>
+        </div>`; })}</div>
+      </div>
 
       <div class="section">
         <div class="filter-bar" style="margin-bottom:14px">
@@ -88,7 +108,22 @@ export default async function library(ctx) {
     const { id } = entryOf(t);
     if (t.value === '__rm') { removeEntry(type, id); toast('Removed from list'); } else saveEntry(type, id, { status: t.value });
   });
-  ctx.cleanup(subscribe((k) => { if (ctx.alive() && ['library', 'history', 'import'].includes(k) && !document.activeElement?.matches?.('#lq')) { const y = window.scrollY; draw(); window.scrollTo(0, y); } }));
+  const blurFilter = () => { const a = document.activeElement; if (a?.matches?.('#lq, #col-name')) a.blur(); };
+  on(ctx.el, 'submit', '#col-new', (ev, form) => {
+    ev.preventDefault();
+    const input = $('#col-name', form);
+    const name = input.value.trim();
+    if (!name) { input.focus(); return; }
+    if (getCollections()[name]) { toast('That collection already exists', 'err'); return; }
+    // Blur first so the collections redraw is not skipped while the field is focused.
+    input.value = '';
+    input.blur();
+    createCollection(name);
+    toast(`Collection “${name}” created`);
+  });
+  on(ctx.el, 'click', '[data-col-del]', (ev, button) => { blurFilter(); deleteCollection(button.dataset.colDel); toast('Collection deleted'); });
+  on(ctx.el, 'click', '[data-col-rm]', (ev, button) => { blurFilter(); toggleCollectionItem(button.dataset.colName, button.dataset.colRm); });
+  ctx.cleanup(subscribe((k) => { if (ctx.alive() && ['library', 'history', 'import', 'collections'].includes(k) && !document.activeElement?.matches?.('#lq, #col-name')) { const y = window.scrollY; draw(); window.scrollTo(0, y); } }));
 }
 
 /** Build a MyAnimeList-compatible XML export (also importable by AniList). */

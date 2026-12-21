@@ -1,20 +1,32 @@
-// Watch page — episode players and configured third-party providers.
+// Pro Watch Room — episode players, GitHub open-source streaming integrations, AniZip enrichment, AniSkip OP/ED, Theater mode & ambient glow.
 
-import { html, raw, render, $, $$, on, esc, hostOf, safeUrl, clamp, debounce, titleCase, copyText, fmtLocalDateTime, localTimeZone } from '../util.js';
+import { html, raw, render, $, $$, on, esc, safeUrl, clamp, titleCase, copyText, fmtLocalDateTime, localTimeZone, debounce } from '../util.js';
 import { PROVIDER_ENDPOINTS } from '../config.js';
 import { icon } from '../ui/icons.js';
 import { mediaDetail } from '../api/anilist.js';
-import { INSTANT_ORIGIN, instantEmbed, aniweebEmbed, EXTRA_PLAYERS, extraEmbed, withAutoplay, instantDirect, baseUrl, animeggSearch, animeggEpisodes, animeggWatch, senshiWatch, anipubSearch, anipubPlayer, anipubSource } from '../api/community.js';
-import { kitsuneEpisodes, kitsuneChoices, kitsuneWatch, kitsuneStreams, kitsuneProxy } from '../api/kitsune.js';
+import { anizipMappings, aniskipTimes } from '../api/companion.js';
+import {
+  instantEmbed, aniweebEmbed, anipmEmbed, vidlinkEmbed, babastreamEmbed, EXTRA_PLAYERS, extraEmbed,
+  withAutoplay, instantDirect, fouranimoDirect, baseUrl, animeggSearch, animeggEpisodes, animeggWatch,
+  animeheavenSearch, animeheavenEpisodes, animeheavenWatch, anizoneSearch, anizoneEpisodes, anizoneWatch,
+  senshiWatch, anipubSearch, anipubPlayer, anipubSource,
+} from '../api/community.js';
+import { kitsuneEpisodes, kitsuneChoices, kitsuneWatch, kitsuneStreams, kitsuneProxy, anivexaEpisodes, anivexaChoices, anivexaWatch, anivexaStreams } from '../api/kitsune.js';
+import { hianimeSearch, hianimeEpisodes, hianimeServers, hianimeSources } from '../api/hianime.js';
 import { searchOpenVideo, itemFiles, archiveUrl } from '../api/archive.js';
 import { createPlayer } from '../player.js';
-import { fromAnime, titleOf, toast, errorBox, skelRail, PLACEHOLDER } from '../ui/components.js';
+import { fromAnime, toast, errorBox, PLACEHOLDER } from '../ui/components.js';
 import { episodeCount, episodeLinkMap } from '../sources.js';
-import { getSettings, setSetting, getMarks, toggleMark, getEntry, saveEntry, pushHistory, getPos, setPos, subscribe } from '../store.js';
+import { getSettings, setSetting, getMarks, toggleMark, getEntry, saveEntry, pushHistory, getPos, setPos, getNote, setNote, subscribe } from '../store.js';
 import { go } from '../router.js';
 import { mountSeasonPicker } from '../ui/seasons.js';
 import { freeStreamChips } from '../ui/freeStreams.js';
 import { revealInTrack, attachSlider, syncSlider as resyncSlider } from '../ui/scrollRail.js';
+
+const ACCENT_HEX = {
+  violet: '8b5cf6', rose: 'f43f5e', cyan: '06b6d4', lime: '84cc16',
+  amber: 'f59e0b', sky: '3b82f6', emerald: '10b981', crimson: 'e11d48',
+};
 
 export default async function watch(ctx) {
   const id = ctx.params.id;
@@ -40,21 +52,33 @@ export default async function watch(ctx) {
   if (e0 && e0.status === 'planning') saveEntry('anime', id, { status: 'current' });
 
   const posKey = `a:${id}:${ep}`;
+  let resolvedMalId = Number(m.idMal) || null;
+  let aniskip = { op: null, ed: null };
+
   const normalTabs = [
-    ...(count > 0 ? [{ id: 'instant', kind: 'instant', label: 'Instant play', note: 'Play the selected episode' }] : []),
-    // Prioritize the alternatives that showed video progress in a single live sample.
-    // This is not proof of episode identity or availability for other titles.
-    ...(count > 0 ? ['supaplay', 'megavid'].map((id) => ({ id, kind: 'extra', label: EXTRA_PLAYERS[id].label, note: 'Third-party episode player' })) : []),
+    ...(count > 0 ? [{ id: 'instant', kind: 'instant', label: 'Instant play', note: 'MegaPlay direct/embed' }] : []),
+    ...(count > 0 ? ['supaplay', 'megavid'].map((pid) => ({ id: pid, kind: 'extra', label: EXTRA_PLAYERS[pid].label, note: 'Third-party episode player' })) : []),
     ...(count > 0 ? [{ id: 'aniweeb', kind: 'aniweeb', label: 'Aniweeb', note: 'Alternate episode player' }] : []),
-    ...(count > 0 ? Object.entries(EXTRA_PLAYERS).filter(([id]) => !['supaplay', 'megavid'].includes(id)).map(([id, p]) => ({ id, kind: 'extra', label: p.label, note: 'Third-party episode player' })) : []),
-    ...(PROVIDER_ENDPOINTS.kitsuneApi ? [{ id: 'mkissa', kind: 'kitsune', label: 'MKissa', note: 'MKissa anime' }] : []),
-    ...(PROVIDER_ENDPOINTS.kitsuneApi ? [{ id: 'kitsune', kind: 'kitsune', label: 'More servers', note: 'Additional provider mirrors' }] : []),
-    ...(PROVIDER_ENDPOINTS.streamWorker ? [{ id: 'senshi', kind: 'senshi', label: 'Senshi', note: 'Kitsune-derived mirrors' }, { id: 'animegg', kind: 'animegg', label: 'AnimeGG', note: 'Kitsune-derived provider' }] : []),
+    // Newly integrated GitHub open-source streaming sources
+    ...(count > 0 ? [{ id: 'vidlink', kind: 'vidlink', label: 'VidLink', note: 'MAL-keyed player (Sub, Dub & Hindi)' }] : []),
+    ...(count > 0 ? [{ id: 'fouranimo', kind: 'fouranimo', label: EXTRA_PLAYERS.fouranimo.label, note: 'NovusCloud / 4Animo player' }] : []),
+    ...(count > 0 ? [{ id: 'vidnest_pahe', kind: 'extra', label: EXTRA_PLAYERS.vidnest_pahe.label, note: 'AnimePahe route via VidNest' }] : []),
+    ...(count > 0 ? [{ id: 'anilink', kind: 'extra', label: EXTRA_PLAYERS.anilink.label, note: 'AniLink episode player' }] : []),
+    ...(count > 0 ? [{ id: 'anipm', kind: 'anipm', label: 'Ani.pm', note: 'AniList player with hardsub toggle' }] : []),
+    ...(count > 0 ? [{ id: 'babastream', kind: 'babastream', label: 'BabaStream', note: 'MAL-keyed MP4 stream player' }] : []),
+    ...(count > 0 ? Object.entries(EXTRA_PLAYERS).filter(([pid]) => !['supaplay', 'megavid', 'fouranimo', 'vidnest_pahe', 'anilink'].includes(pid)).map(([pid, p]) => ({ id: pid, kind: 'extra', label: p.label, note: 'Third-party episode player' })) : []),
+    ...(PROVIDER_ENDPOINTS.anivexaApi ? [{ id: 'anivexa', kind: 'anivexa', label: 'Anivexa', note: '14-provider aggregator API' }] : []),
+    ...(PROVIDER_ENDPOINTS.hianimeApi ? [{ id: 'hianime', kind: 'hianime', label: 'HiAnime', note: 'HiAnime REST provider' }] : []),
+    ...(PROVIDER_ENDPOINTS.kitsuneApi ? [{ id: 'mkissa', kind: 'kitsune', label: 'MKissa', note: 'MKissa anime' }, { id: 'kitsune', kind: 'kitsune', label: 'More servers', note: 'Additional provider mirrors' }] : []),
+    ...(PROVIDER_ENDPOINTS.streamWorker ? [
+      { id: 'senshi', kind: 'senshi', label: 'Senshi', note: 'Kitsune-derived mirrors' },
+      { id: 'animegg', kind: 'animegg', label: 'AnimeGG', note: 'Kitsune-derived provider' },
+      { id: 'animeheaven', kind: 'animeheaven', label: 'AnimeHeaven', note: 'Direct MP4 worker extractor' },
+      { id: 'anizone', kind: 'anizone', label: 'AniZone', note: 'HLS + multi-sub worker extractor' },
+    ] : []),
     ...(PROVIDER_ENDPOINTS.aniPub ? [{ id: 'anipub', kind: 'anipub', label: 'AniPub', note: 'AniPub episode source' }] : []),
     { id: 'library', kind: 'library', label: 'Free library', note: 'Public-domain & Creative Commons (Internet Archive)' },
   ];
-  // Adult titles use an isolated in-page server list. No server can be guaranteed
-  // for every title; the first one showed progress in a live adult sample only.
   const adultTabs = [
     { id: 'megavid', kind: 'extra', label: 'MegaVid · experimental', note: 'Adult playback is not verified for this title' },
     { id: 'supaplay', kind: 'extra', label: 'SupaPlay · experimental', note: 'Adult playback is not verified' },
@@ -67,21 +91,25 @@ export default async function watch(ctx) {
   const defaultTab = m.isAdult ? tabs[0] : tabs.find((s) => s.id === 'instant') || tabs.find((s) => s.id === 'library');
   let active = tabs.find((t) => t.id === ctx.query.src) || defaultTab;
   let player = null;
+  let theater = getSettings().theaterMode === true;
   const killPlayer = () => { player?.destroy(); player = null; };
   ctx.cleanup(killPlayer);
 
+  const glowColor = item.color || '#8b5cf6';
+
   /* ---------- static shell ---------- */
-  const marks0 = getMarks('anime', id);
-  ctx.render(html`<div class="container page watch-page">
+  ctx.render(html`<div class="container page watch-page ${theater ? 'watch-theater' : ''}" style="--watch-glow:${glowColor}">
     <div class="watch-head">
       <a class="btn sm ghost" href="#/anime/${id}">${icon('chevL')} ${item.title}</a>
       <div class="spacer"></div>
+      <button class="btn sm ghost" id="theater-toggle" aria-pressed="${theater}" title="Toggle theater mode (T)">${icon('theater')} <span>Theater</span></button>
       <button class="btn sm ghost" id="copy-episode">${icon('link')} Copy episode link</button>
       <button class="btn sm ghost" data-action="shortcuts">${icon('keyboard')} Shortcuts</button>
     </div>
     <div class="watch">
       <div class="watch-main">
-        <div id="player-notice"></div><div class="stage-wrap"><div class="stage" id="stage"></div></div>
+        <div id="player-notice"></div>
+        <div class="stage-wrap"><div class="stage" id="stage"></div></div>
         ${m.isAdult ? html`<div class="notice adult-player-notice" role="status"><b>18+ in-page servers</b> · Playback and episode matching are not verified for this title. Try another server if one fails; video and ads come from third parties.</div>` : ''}
         <div class="server-slider" id="server-slider">
           <button class="rail-btn server-prev" type="button" data-servers="-1" aria-label="Previous servers" aria-controls="tabs">${icon('chevL')}</button>
@@ -99,7 +127,7 @@ export default async function watch(ctx) {
           <button class="rail-btn strip-next" type="button" data-epdir="1" aria-label="Later episodes" aria-controls="episode-track">${icon('chevR')}</button>
         </div>` : ''}
         <div class="watch-bar">
-          <div class="watch-title"><h1>${item.title}</h1><div class="muted">${epLabel}${epInfo?.name ? ` — ${epInfo.name}` : ''}</div></div>
+          <div class="watch-title"><h1>${item.title}</h1><div class="muted" id="watch-ep-sub">${epLabel}${epInfo?.name ? ` — ${epInfo.name}` : ''}</div></div>
           <div class="row">
             <a class="btn sm ${ep > 1 ? '' : 'disabled'}" href="#/watch/${id}/${ep - 1}" id="prev">${icon('skipP')} Prev</a>
             <button class="btn sm" id="markbtn">${icon('check')} <span>Mark watched</span></button>
@@ -107,6 +135,17 @@ export default async function watch(ctx) {
           </div>
         </div>
         <div id="panel"></div>
+        <div id="ep-overview"></div>
+        <details class="watch-notes glass" id="watch-notes">
+          <summary>${icon('file')} Episode ${ep} notes &amp; subtitle look <span class="muted" id="aniskip-pill"></span></summary>
+          <div class="watch-notes-body">
+            <div class="sub-style-bar">
+              <div><b>Caption size</b><div class="seg" role="group" aria-label="Caption size">${[['small', 'S'], ['normal', 'M'], ['large', 'L'], ['cinema', 'XL']].map(([v, l]) => html`<button type="button" data-capsize="${v}" class="${getSettings().captionSize === v ? 'on' : ''}">${l}</button>`)}</div></div>
+              <div><b>Caption backdrop</b><div class="seg" role="group" aria-label="Caption backdrop">${[['soft', 'Soft'], ['solid', 'Solid'], ['clear', 'Clear']].map(([v, l]) => html`<button type="button" data-capbg="${v}" class="${getSettings().captionBg === v ? 'on' : ''}">${l}</button>`)}</div></div>
+            </div>
+            <label class="field">Personal episode note (saved locally)<textarea class="textarea" id="ep-note-input" placeholder="Write a timestamp reminder, reaction, or watch note for Episode ${ep}…">${getNote(id, ep)}</textarea></label>
+          </div>
+        </details>
         <details class="tv-playback-help" id="tv-playback-help"><summary>TV playback help</summary><p>Use the remote to focus the player, then press OK or Play. If you see subtitles but no picture, try another server or a lower quality inside its player. Older TVs may not support the stream’s video format. Embedded players are controlled by their providers, so TV playback cannot be guaranteed.</p><p>For the built-in player, focus the video and press OK to play or pause; left and right seek. With native TV controls, press Back to return to app controls. TV mode is available in Settings.</p><div id="tv-playback-capabilities"></div></details>
         ${ep < count ? html`<div class="up-next" id="up-next">
           <span class="up-next-label">${icon('skipN')} Up next</span>
@@ -132,6 +171,29 @@ export default async function watch(ctx) {
       </aside>
     </div>
   </div>`);
+
+  const watchPageEl = $('.watch-page', ctx.el);
+  const toggleTheater = () => {
+    theater = !theater;
+    setSetting('theaterMode', theater);
+    watchPageEl.classList.toggle('watch-theater', theater);
+    $('#theater-toggle', ctx.el)?.setAttribute('aria-pressed', String(theater));
+    ctx.el.querySelector('.vp [data-c="theater"]')?.setAttribute('aria-pressed', String(theater));
+    return theater;
+  };
+  $('#theater-toggle', ctx.el)?.addEventListener('click', toggleTheater);
+
+  // Caption customizer & local notes
+  on(ctx.el, 'click', '[data-capsize]', (_, btn) => {
+    setSetting('captionSize', btn.dataset.capsize);
+    $$('[data-capsize]', ctx.el).forEach((b) => b.classList.toggle('on', b === btn));
+  });
+  on(ctx.el, 'click', '[data-capbg]', (_, btn) => {
+    setSetting('captionBg', btn.dataset.capbg);
+    $$('[data-capbg]', ctx.el).forEach((b) => b.classList.toggle('on', b === btn));
+  });
+  const saveNote = debounce((val) => setNote(id, ep, val), 300);
+  $('#ep-note-input', ctx.el)?.addEventListener('input', (e) => saveNote(e.target.value));
 
   mountSeasonPicker(ctx, m, '#watch-seasons', true);
   const stage = $('#stage'), panel = $('#panel'), playerNotice = $('#player-notice');
@@ -163,39 +225,73 @@ export default async function watch(ctx) {
 
   const paintTabs = () => {
     render($('#tabs'), tabs.map((t) => html`<button role="tab" aria-selected="${t.id === active.id ? 'true' : 'false'}" tabindex="${t.id === active.id ? '0' : '-1'}" class="chip ${t.id === active.id ? 'active' : ''}" data-src="${t.id}" title="${t.note || ''}">${icon('film')} ${t.label}</button>`));
-    // Re-measure after layout so the arrows reflect the newly rendered list.
     requestAnimationFrame(() => { syncSlider(); revealInTrack($('#tabs'), $(`[data-src="${active.id}"]`, ctx.el)); });
   };
 
-  /* Both sliders share one behaviour: page-sized moves and honest arrows. */
   const serverTrack = $('#tabs');
-  const serverPrev = $('#server-slider [data-servers="-1"]');
-  const serverNext = $('#server-slider [data-servers="1"]');
-  attachSlider(serverTrack, serverPrev, serverNext);
+  attachSlider(serverTrack, $('#server-slider [data-servers="-1"]'), $('#server-slider [data-servers="1"]'));
   const stripTrack = $('#episode-track');
   if (stripTrack) attachSlider(stripTrack, $('#episode-strip [data-epdir="-1"]'), $('#episode-strip [data-epdir="1"]'));
   const syncSlider = () => resyncSlider(serverTrack);
   const syncStrip = () => resyncSlider(stripTrack);
   window.addEventListener('resize', () => { syncSlider(); syncStrip(); }, { passive: true });
   ctx.cleanup(() => { serverTrack.dispatchEvent(new Event('nx:dispose-slider')); stripTrack?.dispatchEvent(new Event('nx:dispose-slider')); });
-  // Show the current episode in the strip without yanking the whole page.
   revealInTrack(stripTrack, stripTrack?.querySelector('.current'));
+
+  /* ---------- Non-blocking AniZip & AniSkip enrichment ---------- */
+  const companionController = new AbortController();
+  ctx.cleanup(() => companionController.abort());
+  (async () => {
+    const az = await anizipMappings(id, companionController.signal);
+    if (!ctx.alive() || !az) return;
+    if (!resolvedMalId && az.mappings?.malId) resolvedMalId = az.mappings.malId;
+    if (az.episodes.size) {
+      const curMeta = az.episodes.get(ep);
+      if (curMeta?.name && !epInfo?.name) {
+        const sub = $('#watch-ep-sub', ctx.el);
+        if (sub) sub.textContent = `${epLabel} — ${curMeta.name}`;
+      }
+      if (curMeta?.overview) {
+        render($('#ep-overview', ctx.el), html`<div class="ep-meta-card glass"><div class="ep-meta-head"><b>${curMeta.name || epLabel}</b><span class="muted">${[curMeta.runtime ? `${curMeta.runtime} min` : '', curMeta.airDate, curMeta.rating ? `★ ${curMeta.rating}` : ''].filter(Boolean).join(' · ')}</span></div><p class="muted">${curMeta.overview}</p></div>`);
+      }
+      $$('.ep-row', ctx.el).forEach((row) => {
+        const n = Number(row.dataset.ep);
+        const info = az.episodes.get(n);
+        if (info?.name && !epLinks.get(n)?.name) row.querySelector('.t').textContent = info.name;
+      });
+      const nextMeta = az.episodes.get(ep + 1);
+      if (nextMeta && $('#up-next', ctx.el)) {
+        const img = $('#up-next .up-next-thumb img', ctx.el);
+        const copy = $('#up-next .up-next-copy small', ctx.el);
+        if (img && nextMeta.thumbnail && !epLinks.get(ep + 1)?.thumbnail) img.src = nextMeta.thumbnail;
+        if (copy && nextMeta.name && !epLinks.get(ep + 1)?.name) copy.textContent = nextMeta.name;
+      }
+    }
+    if (resolvedMalId && getSettings().aniskipEnabled !== false && !m.isAdult) {
+      aniskip = await aniskipTimes(resolvedMalId, ep, companionController.signal);
+      if (!ctx.alive()) return;
+      const parts = [];
+      if (aniskip.op) parts.push('OP');
+      if (aniskip.ed) parts.push('ED');
+      const pill = $('#aniskip-pill', ctx.el);
+      if (pill && parts.length) pill.textContent = `· AniSkip ${parts.join('/')} ready`;
+    }
+  })();
 
   /* ---------- progress / completion ---------- */
   const markWatched = (force) => {
     const now = toggleMark('anime', id, ep, force);
     if (now) {
       const e = getEntry('anime', id);
-      if (!e || ep > (e.progress || 0)) saveEntry('anime', id, { progress: ep, status: e?.status === 'completed' ? 'completed' : 'current' }, { title: item.title, cover: item.cover, total: m.episodes, format: m.format, contentRating: item.contentRating });
+      if (!e || ep > (e.progress || 0)) saveEntry('anime', id, { progress: ep, status: e?.status === 'completed' ? 'completed' : 'current' }, { title: item.title, cover: item.cover, total: m.episodes, format: m.format, genres: item.genres, contentRating: item.contentRating });
       toast(`Episode ${ep} marked as watched`);
     }
     return now;
   };
-  const sourceQuery = () => (m.isAdult && active.id === 'instant') || ['aniweeb', 'animegg', 'anipub', 'senshi', 'kitsune', 'mkissa', ...Object.keys(EXTRA_PLAYERS)].includes(active.id) ? `?src=${active.id}` : '';
+  const sourceQuery = () => (m.isAdult && active.id === 'instant') || active.id !== defaultTab.id ? `?src=${active.id}` : '';
   const goNext = () => { if (ep < count) go(`/watch/${id}/${ep + 1}${sourceQuery()}`); };
   const defaultIntro = isMovie ? 0 : (Number(getSettings().introLength) || 90);
 
-  /* Auto-next with a visible, cancellable countdown instead of a silent timer. */
   let nextTimer = null, nextTick = null;
   const cancelNext = () => {
     clearTimeout(nextTimer); clearInterval(nextTick); nextTimer = nextTick = null;
@@ -233,14 +329,20 @@ export default async function watch(ctx) {
   };
 
   /* ---------- stage rendering ---------- */
-  function mountPlayer({ src, subtitle, format, crossOrigin, label, poster, autoplay = false, introEnd = 0, outroStart = 0 }) {
+  function mountPlayer({ src, subtitle, format, crossOrigin, label, poster, autoplay = false, introStart = 0, introEnd = 0, outroStart = 0, outroEnd = 0 }) {
     killPlayer();
     cancelNext();
     stage.className = 'stage';
+    const effIntroStart = introStart || aniskip.op?.start || 0;
+    const effIntroEnd = introEnd || aniskip.op?.end || defaultIntro;
+    const effOutroStart = outroStart || aniskip.ed?.start || 0;
+    const effOutroEnd = outroEnd || aniskip.ed?.end || 0;
     player = createPlayer(stage, {
       src, subtitle, format, crossOrigin, poster, label, autoplay,
       startAt: getPos(posKey)?.pos || 0,
-      introEnd, autoSkipIntro: getSettings().autoSkipIntro === true, outroStart, onOutroStart,
+      introStart: effIntroStart, introEnd: effIntroEnd, autoSkipIntro: getSettings().autoSkipIntro === true,
+      outroStart: effOutroStart, outroEnd: effOutroEnd, onOutroStart,
+      theater, onTheaterToggle: toggleTheater,
       onProgress: (pos, dur) => { setPos(posKey, pos, dur); if (dur && pos / dur > 0.9) toggleMark('anime', id, ep, true); },
       onEnded,
     });
@@ -250,7 +352,6 @@ export default async function watch(ctx) {
     cancelNext();
     stage.className = 'stage';
     stage.innerHTML = `<div class="video-frame"><iframe src="${esc(src)}" title="${esc(title)}" ${sandbox ? 'sandbox="allow-scripts allow-same-origin allow-forms allow-presentation"' : ''} allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe></div>`;
-    // Some providers never answer at all — flag it and offer the next server.
     const frame = stage.querySelector('iframe');
     let answered = false;
     const watchdog = setTimeout(() => {
@@ -282,18 +383,23 @@ export default async function watch(ctx) {
     history.replaceState(null, '', `#/watch/${id}/${ep}${tab.id !== defaultTab.id ? `?src=${tab.id}` : ''}`);
     if (tab.kind === 'instant') instantView();
     else if (tab.kind === 'aniweeb') aniweebView();
+    else if (tab.kind === 'vidlink') vidlinkView();
+    else if (tab.kind === 'fouranimo') fouranimoView();
+    else if (tab.kind === 'anipm') anipmView();
+    else if (tab.kind === 'babastream') babastreamView();
     else if (tab.kind === 'extra') extraView(tab);
     else if (tab.kind === 'library') libraryView();
     else if (tab.kind === 'kitsune') kitsuneView(tab.id === 'mkissa' ? 'mkissa' : '');
+    else if (tab.kind === 'anivexa') anivexaView();
+    else if (tab.kind === 'hianime') hianimeView();
     else if (tab.kind === 'senshi') senshiView();
     else if (tab.kind === 'animegg') animeggView();
+    else if (tab.kind === 'animeheaven') animeheavenView();
+    else if (tab.kind === 'anizone') anizoneView();
     else if (tab.kind === 'anipub') anipubView();
   }
 
-  /* ----- Direct episode player (Kitsune's iframe fallback) ----- */
-  /* Providers in this family post playback progress to the parent frame. Accept
-     their mirror hostnames too, so progress and auto-next don't drop at random. */
-  const PROVIDER_MESSAGE_HOSTS = ['megaplay.buzz', 'supaplay.fun'];
+  const PROVIDER_MESSAGE_HOSTS = ['megaplay.buzz', 'supaplay.fun', 'vidlink.pro'];
   const messageOriginOk = (origin) => {
     try { const h = new URL(origin).hostname.toLowerCase(); return PROVIDER_MESSAGE_HOSTS.some((d) => h === d || h.endsWith(`.${d}`)); } catch { return false; }
   };
@@ -323,7 +429,8 @@ export default async function watch(ctx) {
     window.addEventListener('message', onMessage, { signal: sourceController.signal });
     return () => { lastProgress = 0; completed = false; };
   };
-  let instantDirectBroken = false; // session memory: don't retry a CORS-blocked source every click
+
+  let instantDirectBroken = false;
   function instantView() {
     let audio = getSettings().instantAudio === 'dub' ? 'dub' : 'sub';
     let protectedMode = getSettings().instantPopupProtection === true;
@@ -343,8 +450,6 @@ export default async function watch(ctx) {
     const drawPlayer = async () => {
       resetProgress();
       const task = ++drawSerial;
-      // Enhanced mode: load the provider's own stream, subtitle tracks and intro/outro
-      // markers so captions and skip-intro work in our player. Falls back to the embed.
       if (!protectedMode && !instantDirectBroken) {
         render(playerNotice, '');
         placeholder('film', 'Instant play', 'Loading the episode…');
@@ -353,14 +458,11 @@ export default async function watch(ctx) {
         if (direct) {
           drawPanel('direct');
           mountPlayer({
-            src: direct.url,
-            format: direct.type === 'hls' ? 'hls' : undefined,
-            subtitle: direct.tracks,
-            crossOrigin: true,
-            introEnd: direct.intro?.end || defaultIntro,
-            outroStart: direct.outro?.start || 0,
-            label: item.title, poster: item.cover,
-            autoplay: getSettings().autoplay !== false,
+            src: direct.url, format: direct.type === 'hls' ? 'hls' : undefined,
+            subtitle: direct.tracks, crossOrigin: true,
+            introStart: direct.intro?.start || 0, introEnd: direct.intro?.end || 0,
+            outroStart: direct.outro?.start || 0, outroEnd: direct.outro?.end || 0,
+            label: item.title, poster: item.cover, autoplay: getSettings().autoplay !== false,
           });
           return;
         }
@@ -368,7 +470,6 @@ export default async function watch(ctx) {
       }
       if (task !== drawSerial || sourceController.signal.aborted || active.kind !== 'instant') return;
       drawPanel('embed');
-      // Cross-origin player contents cannot be inspected; warn based on our own setting.
       render(playerNotice, protectedMode ? html`<div class="player-sandbox-notice" role="status"><div><b>Instant Play may refuse popup protection</b><p>If the player says “Remove sandbox”, use the button to reload without protection. The provider may open ads, popups or redirects.</p></div><button type="button" class="btn sm" data-allow-instant>Turn off protection &amp; retry</button></div>` : html``);
       $('[data-allow-instant]', playerNotice)?.addEventListener('click', () => { protectedMode = false; setSetting('instantPopupProtection', false); drawPlayer(); });
       const src = instantEmbed(id, ep, audio, { server, autoplay: getSettings().autoplay !== false });
@@ -389,7 +490,6 @@ export default async function watch(ctx) {
     }, { signal: sourceController.signal });
   }
 
-  /* A documented episode-player embed, not the upstream catalogue website. */
   function aniweebView() {
     let audio = getSettings().aniweebAudio === 'dub' ? 'dub' : 'sub';
     let server = getSettings().aniweebServer === 2 ? 2 : 1;
@@ -416,7 +516,151 @@ export default async function watch(ctx) {
     }, { signal: sourceController.signal });
   }
 
-  /* Separate episode-player embeds, not whole provider websites. */
+  /* ----- VidLink (GitHub: openScreen / KIZORA — MAL ID, Sub/Dub/Hindi) ----- */
+  async function vidlinkView() {
+    let audio = ['sub', 'dub', 'hindi'].includes(getSettings().vidlinkAudio) ? getSettings().vidlinkAudio : 'sub';
+    bindProviderProgress();
+    const resolveMal = async () => {
+      if (resolvedMalId) return resolvedMalId;
+      const az = await anizipMappings(id, sourceController.signal);
+      if (az?.mappings?.malId) resolvedMalId = az.mappings.malId;
+      return resolvedMalId;
+    };
+    const drawPlayer = async () => {
+      const mal = await resolveMal();
+      if (sourceController.signal.aborted || active.kind !== 'vidlink') return;
+      if (!mal) {
+        placeholder('alert', 'No MyAnimeList ID available', 'VidLink identifies anime by MyAnimeList ID, and neither AniList nor AniZip has one for this title. Try Instant play or 4Animo.');
+        return;
+      }
+      const primaryColor = ACCENT_HEX[getSettings().accent] || '8b5cf6';
+      const src = vidlinkEmbed(mal, ep, audio, {
+        primaryColor,
+        secondaryColor: '232335',
+        autoplay: getSettings().autoplay !== false,
+        startAt: getPos(posKey)?.pos || 0,
+      });
+      mountEmbed(src, `${item.title} — VidLink`, true);
+      render(panel, html`<div class="instant-panel glass">
+        <div><b>VidLink</b><p class="muted">Episode ${ep} · MAL #${mal} · ${titleCase(audio)} (auto-fallback enabled)</p></div>
+        <div class="seg" role="group" aria-label="Audio language">${[['sub', 'Sub'], ['dub', 'Dub'], ['hindi', 'Hindi']].map(([a, l]) => html`<button type="button" data-vidlink-audio="${a}" class="${audio === a ? 'on' : ''}" aria-pressed="${audio === a}">${l}</button>`)}</div>
+        <button type="button" class="btn sm" data-vidlink-retry>${icon('refresh')} Retry player</button>
+        <p class="muted instant-help">Popup protection is enabled. Built-in fallback switches audio tracks if the selected language is unavailable. <a href="${src}" target="_blank" rel="noopener noreferrer">Open player ${icon('ext')}</a></p>
+      </div>`);
+    };
+    drawPlayer();
+    panel.addEventListener('click', (e) => {
+      const a = e.target.closest('[data-vidlink-audio]');
+      if (a) { audio = a.dataset.vidlinkAudio; setSetting('vidlinkAudio', audio); }
+      else if (!e.target.closest('[data-vidlink-retry]')) return;
+      drawPlayer();
+    }, { signal: sourceController.signal });
+  }
+
+  /* ----- 4Animo (worker enhanced HLS + captions + intro/outro OR sandboxed embed) ----- */
+  function fouranimoView() {
+    let audio = getSettings().extraAudio === 'dub' ? 'dub' : 'sub';
+    const drawPlayer = async () => {
+      if (PROVIDER_ENDPOINTS.streamWorker) {
+        placeholder('film', '4Animo', 'Loading stream & captions…');
+        try {
+          const direct = await fouranimoDirect(PROVIDER_ENDPOINTS.streamWorker, id, ep, audio, sourceController.signal);
+          if (sourceController.signal.aborted || active.kind !== 'fouranimo') return;
+          render(panel, html`<div class="instant-panel glass">
+            <div><b>4Animo · Enhanced</b><p class="muted">Episode ${ep} · ${audio === 'sub' ? 'Subtitled' : 'Dubbed'} · Built-in player with captions &amp; skip markers</p></div>
+            <div class="seg" role="group" aria-label="Audio language">${['sub', 'dub'].map((a) => html`<button type="button" data-4a-audio="${a}" class="${audio === a ? 'on' : ''}">${a === 'sub' ? 'Sub' : 'Dub'}</button>`)}</div>
+            <button type="button" class="btn sm" data-4a-retry>${icon('refresh')} Retry</button>
+          </div>`);
+          mountPlayer({
+            src: direct.url, format: direct.type === 'hls' ? 'hls' : undefined,
+            subtitle: direct.tracks, crossOrigin: true,
+            introStart: direct.intro?.start || 0, introEnd: direct.intro?.end || 0,
+            outroStart: direct.outro?.start || 0, outroEnd: direct.outro?.end || 0,
+            label: item.title, poster: item.cover, autoplay: getSettings().autoplay !== false,
+          });
+          return;
+        } catch { /* fall back to embed */ }
+      }
+      if (sourceController.signal.aborted || active.kind !== 'fouranimo') return;
+      const src = withAutoplay(extraEmbed('fouranimo', id, ep, audio, location.origin), getSettings().autoplay !== false);
+      mountEmbed(src, `${item.title} — 4Animo`, true);
+      render(panel, html`<div class="instant-panel glass">
+        <div><b>4Animo</b><p class="muted">Episode ${ep} · ${audio === 'sub' ? 'Subtitled' : 'Dubbed'}</p></div>
+        <div class="seg" role="group" aria-label="Audio language">${['sub', 'dub'].map((a) => html`<button type="button" data-4a-audio="${a}" class="${audio === a ? 'on' : ''}">${a === 'sub' ? 'Sub' : 'Dub'}</button>`)}</div>
+        <button type="button" class="btn sm" data-4a-retry>${icon('refresh')} Retry player</button>
+        <p class="muted instant-help">Popup protection is enabled. Switch audio or try another tab if playback fails.</p>
+      </div>`);
+    };
+    drawPlayer();
+    panel.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-4a-audio]');
+      if (b) { audio = b.dataset['4aAudio']; setSetting('extraAudio', audio); }
+      else if (!e.target.closest('[data-4a-retry]')) return;
+      drawPlayer();
+    }, { signal: sourceController.signal });
+  }
+
+  /* ----- Ani.pm (optional hardsub + opt-in popup protection toggle like Instant play) ----- */
+  function anipmView() {
+    let audio = getSettings().anipmAudio === 'dub' ? 'dub' : 'sub';
+    let hardsub = getSettings().anipmHardsub === true;
+    let protectedMode = getSettings().anipmPopupProtection === true;
+    const drawPlayer = () => {
+      const src = anipmEmbed(id, ep, audio, { hardsub });
+      render(playerNotice, protectedMode ? html`<div class="player-sandbox-notice" role="status"><div><b>Ani.pm may refuse popup protection</b><p>If the player says “iframe is sandboxed”, turn off protection to allow playback. The provider may open ads or popups.</p></div><button type="button" class="btn sm" data-allow-anipm>Turn off protection &amp; retry</button></div>` : html``);
+      $('[data-allow-anipm]', playerNotice)?.addEventListener('click', () => { protectedMode = false; setSetting('anipmPopupProtection', false); drawPlayer(); });
+      mountEmbed(src, `${item.title} — Ani.pm`, protectedMode);
+      render(panel, html`<div class="instant-panel glass">
+        <div><b>Ani.pm</b><p class="muted">Episode ${ep} · ${audio === 'sub' ? 'Subtitled' : 'Dubbed'}${hardsub ? ' · Hardsub' : ''}</p></div>
+        <div class="seg" role="group" aria-label="Audio language">${['sub', 'dub'].map((a) => html`<button type="button" data-anipm-audio="${a}" class="${audio === a ? 'on' : ''}">${a === 'sub' ? 'Sub' : 'Dub'}</button>`)}</div>
+        <button type="button" class="btn sm" data-anipm-hardsub aria-pressed="${hardsub}">${icon('subtitles')} Hardsub: ${hardsub ? 'on' : 'off'}</button>
+        <button type="button" class="btn sm" data-anipm-protect aria-pressed="${protectedMode}">${icon('shield')} Popup protection: ${protectedMode ? 'on' : 'off'}</button>
+        <button type="button" class="btn sm" data-anipm-retry>${icon('refresh')} Retry</button>
+        <p class="muted instant-help">Ani.pm checks frame sandboxing and defaults to unsandboxed playback. <a href="${src}" target="_blank" rel="noopener noreferrer">Open player ${icon('ext')}</a></p>
+      </div>`);
+    };
+    drawPlayer();
+    panel.addEventListener('click', (e) => {
+      if (e.target.closest('[data-anipm-retry]')) { drawPlayer(); return; }
+      if (e.target.closest('[data-anipm-hardsub]')) { hardsub = !hardsub; setSetting('anipmHardsub', hardsub); drawPlayer(); return; }
+      if (e.target.closest('[data-anipm-protect]')) { protectedMode = !protectedMode; setSetting('anipmPopupProtection', protectedMode); drawPlayer(); return; }
+      const b = e.target.closest('[data-anipm-audio]');
+      if (!b) return;
+      audio = b.dataset.anipmAudio; setSetting('anipmAudio', audio); drawPlayer();
+    }, { signal: sourceController.signal });
+  }
+
+  /* ----- BabaStream (MAL-ID keyed MP4 embed) ----- */
+  async function babastreamView() {
+    let audio = getSettings().babastreamAudio === 'dub' ? 'dub' : 'sub';
+    const drawPlayer = async () => {
+      if (!resolvedMalId) {
+        const az = await anizipMappings(id, sourceController.signal);
+        if (az?.mappings?.malId) resolvedMalId = az.mappings.malId;
+      }
+      if (sourceController.signal.aborted || active.kind !== 'babastream') return;
+      if (!resolvedMalId) {
+        placeholder('alert', 'No MyAnimeList ID available', 'BabaStream identifies titles by MyAnimeList ID. Try Instant play or 4Animo.');
+        return;
+      }
+      const src = babastreamEmbed(resolvedMalId, ep, audio);
+      mountEmbed(src, `${item.title} — BabaStream`, true);
+      render(panel, html`<div class="instant-panel glass">
+        <div><b>BabaStream</b><p class="muted">Episode ${ep} · MAL #${resolvedMalId} · ${audio === 'sub' ? 'Subtitled' : 'Dubbed'}</p></div>
+        <div class="seg" role="group" aria-label="Audio language">${['sub', 'dub'].map((a) => html`<button type="button" data-baba-audio="${a}" class="${audio === a ? 'on' : ''}">${a === 'sub' ? 'Sub' : 'Dub'}</button>`)}</div>
+        <button type="button" class="btn sm" data-baba-retry>${icon('refresh')} Retry player</button>
+        <p class="muted instant-help">Popup protection is enabled. If the stream is unavailable, switch to VidLink or Instant play.</p>
+      </div>`);
+    };
+    drawPlayer();
+    panel.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-baba-audio]');
+      if (b) { audio = b.dataset.babaAudio; setSetting('babastreamAudio', audio); }
+      else if (!e.target.closest('[data-baba-retry]')) return;
+      drawPlayer();
+    }, { signal: sourceController.signal });
+  }
+
   function extraView(tab) {
     let audio = getSettings().extraAudio === 'dub' ? 'dub' : 'sub';
     if (tab.id === 'supaplay') bindProviderProgress();
@@ -439,14 +683,13 @@ export default async function watch(ctx) {
     }, { signal: sourceController.signal });
   }
 
-  /* ----- External deployments ----- */
   const deploymentResults = () => html`<div id="deployment-results" aria-live="polite"></div>`;
   function deploymentError(error) {
     if (error.name === 'AbortError' || !ctx.alive()) return;
     const box = $('#deployment-results', panel);
     if (box) render(box, html`<div class="notice" role="alert">${error.message || 'Could not load this source.'}</div>`);
   }
-  /* The optional API returns per-title provider availability and per-episode mirrors. */
+
   function kitsuneView(preferredProvider = '') {
     if (!PROVIDER_ENDPOINTS.kitsuneApi) {
       placeholder('film', 'MKissa is unavailable', 'The MKissa server is not connected yet. Use Instant play or another available source.');
@@ -508,6 +751,108 @@ export default async function watch(ctx) {
     $('#kitsune-load', panel).addEventListener('submit', load);
     $('#kitsune-load', panel).requestSubmit();
   }
+
+  /* ----- Anivexa-API (github.com/walterwhite-69/Anivexa-API, 14 providers) ----- */
+  function anivexaView() {
+    placeholder('film', 'Anivexa', 'Discovering 14 open-source providers…');
+    render(panel, html`<form id="anivexa-load" class="mine-form glass"><div><b>Anivexa aggregator</b><p class="muted">AniHQ, Pahenime, AnimeSalt, AnimeHeaven, MMani, AniZone, ReAnime, AniKoto &amp; more.</p></div><label class="field">Audio<select id="anivexa-audio" class="select"><option value="sub" ${getSettings().anivexaAudio !== 'dub' ? 'selected' : ''}>Sub</option><option value="dub" ${getSettings().anivexaAudio === 'dub' ? 'selected' : ''}>Dub</option></select></label><button class="btn primary">Load episode ${ep} providers</button><div id="anivexa-results" aria-live="polite"></div></form>`);
+    const controller = sourceController;
+    const current = () => ctx.alive() && active.kind === 'anivexa' && !controller.signal.aborted;
+    let serial = 0, choices = [], base = '';
+    const loadProvider = async () => {
+      const task = ++serial;
+      const choice = choices[Number($('#anivexa-provider', panel)?.value)];
+      if (!choice) return;
+      try {
+        placeholder('film', choice.name, 'Loading streams…');
+        const data = await anivexaWatch(base, choice.path, controller.signal);
+        if (!current() || task !== serial) return;
+        const streams = anivexaStreams(data).filter((s) => new URL(s.url).origin !== location.origin);
+        if (!streams.length) throw new Error('No playable streams returned.');
+        render($('#anivexa-streams', panel), html`<label class="field">Stream<select id="anivexa-stream" class="select">${streams.map((s, i) => html`<option value="${i}">${s.server} · ${s.quality} · ${s.format}</option>`)}</select></label><div id="anivexa-open" class="row"></div>`);
+        const play = () => {
+          const source = streams[Number($('#anivexa-stream', panel).value)];
+          if (source.format === 'embed') mountEmbed(source.url, `${item.title} — ${source.server}`, true);
+          else mountPlayer({ src: source.url, subtitle: source.subtitles, format: source.format === 'hls' ? 'hls' : undefined, crossOrigin: true, label: item.title, poster: item.cover, autoplay: getSettings().autoplay !== false, introEnd: defaultIntro });
+          render($('#anivexa-open', panel), html`<a href="${source.url}" target="_blank" rel="noopener noreferrer">Open stream ${icon('ext')}</a>${source.download ? html`<a class="btn sm ghost" href="${source.download}" target="_blank" rel="noopener noreferrer">${icon('download')} Download</a>` : ''}`);
+        };
+        $('#anivexa-stream', panel).addEventListener('change', play); play();
+      } catch (err) { if (current() && task === serial && err.name !== 'AbortError') render($('#anivexa-streams', panel), html`<p role="alert">${err.message}</p>`); }
+    };
+    const load = async (ev) => {
+      ev.preventDefault();
+      const task = ++serial;
+      try {
+        base = baseUrl(PROVIDER_ENDPOINTS.anivexaApi);
+        const audio = $('#anivexa-audio', panel).value;
+        setSetting('anivexaAudio', audio);
+        render($('#anivexa-results', panel), html`<p class="muted">Querying providers…</p>`);
+        const data = await anivexaEpisodes(base, id, controller.signal);
+        if (!current() || task !== serial) return;
+        choices = anivexaChoices(data, id, ep, audio);
+        if (!choices.length) throw new Error('No Anivexa providers returned this episode.');
+        render($('#anivexa-results', panel), html`<label class="field">Provider<select class="select" id="anivexa-provider">${choices.map((c, i) => html`<option value="${i}">${c.name}</option>`)}</select></label><div id="anivexa-streams" aria-live="polite"></div>`);
+        $('#anivexa-provider', panel).addEventListener('change', loadProvider);
+        await loadProvider();
+      } catch (err) { if (current() && task === serial && err.name !== 'AbortError') render($('#anivexa-results', panel), html`<p role="alert">${err.message}</p>`); }
+    };
+    $('#anivexa-load', panel).addEventListener('submit', load);
+    $('#anivexa-load', panel).requestSubmit();
+  }
+
+  /* ----- HiAnime-API (github.com/ryanwtf7/hianime-api) ----- */
+  function hianimeView() {
+    placeholder('film', 'HiAnime', 'Search the configured HiAnime API…');
+    render(panel, html`${deploymentResults()}<form id="hianime-search" class="mine-form glass"><label class="field">Title<input class="input" id="hianime-query" value="${item.title}" required minlength="2"></label><button class="btn primary">${icon('search')} Search HiAnime</button></form>`);
+    const controller = sourceController;
+    const current = () => ctx.alive() && active.kind === 'hianime' && !controller.signal.aborted;
+    let serial = 0;
+    const search = async (e) => {
+      e.preventDefault();
+      const task = ++serial;
+      try {
+        const base = baseUrl(PROVIDER_ENDPOINTS.hianimeApi);
+        render($('#deployment-results', panel), html`<p class="muted">Searching…</p>`);
+        const list = await hianimeSearch(base, $('#hianime-query', panel).value, controller.signal);
+        if (!current() || task !== serial) return;
+        if (!list.length) throw new Error('No matching anime found.');
+        render($('#deployment-results', panel), html`<label class="field">Title<select class="select" id="hianime-title">${list.map((r) => html`<option value="${r.id}">${r.name}</option>`)}</select></label><label class="field">Audio<select class="select" id="hianime-audio"><option value="sub">Sub</option><option value="dub">Dub</option></select></label><button type="button" class="btn primary" id="hianime-play">${icon('play')} Load episode ${ep}</button><div id="hianime-streams" aria-live="polite"></div>`);
+        $('#hianime-play', panel).addEventListener('click', async () => {
+          const playTask = ++serial;
+          try {
+            const animeId = $('#hianime-title', panel).value, audio = $('#hianime-audio', panel).value;
+            render($('#hianime-streams', panel), html`<p class="muted">Loading episode…</p>`);
+            const eps = await hianimeEpisodes(base, animeId, controller.signal);
+            if (!current() || playTask !== serial) return;
+            const targetEp = eps.find((x) => x.number === ep);
+            if (!targetEp) throw new Error(`Episode ${ep} not found on this title.`);
+            const srv = await hianimeServers(base, targetEp.episodeId, controller.signal);
+            if (!current() || playTask !== serial) return;
+            const listSrv = srv[audio] || [];
+            if (!listSrv.length) throw new Error(`No ${audio} servers available.`);
+            render($('#hianime-streams', panel), html`<label class="field">Server<select class="select" id="hianime-srv">${listSrv.map((s) => html`<option value="${s}">${s}</option>`)}</select></label>`);
+            const loadSrc = async () => {
+              const sName = $('#hianime-srv', panel).value;
+              const res = await hianimeSources(base, targetEp.episodeId, sName, audio, controller.signal);
+              if (!current() || playTask !== serial || !res.sources.length) return;
+              mountPlayer({
+                src: res.sources[0].url, format: res.sources[0].type === 'hls' ? 'hls' : undefined,
+                subtitle: res.tracks, crossOrigin: true,
+                introStart: res.intro?.start || 0, introEnd: res.intro?.end || 0,
+                outroStart: res.outro?.start || 0, outroEnd: res.outro?.end || 0,
+                label: item.title, poster: item.cover, autoplay: getSettings().autoplay !== false,
+              });
+            };
+            $('#hianime-srv', panel).addEventListener('change', loadSrc);
+            await loadSrc();
+          } catch (err) { if (current() && playTask === serial && err.name !== 'AbortError') render($('#hianime-streams', panel), html`<p role="alert">${err.message}</p>`); }
+        });
+      } catch (err) { if (current() && task === serial) deploymentError(err); }
+    };
+    $('#hianime-search', panel).addEventListener('submit', search);
+    $('#hianime-search', panel).requestSubmit();
+  }
+
   function senshiView() {
     placeholder('film', 'Senshi mirrors', 'Load available mirrors for this episode.');
     render(panel, html`${deploymentResults()}<form id="senshi-load" class="mine-form glass"><div><b>Senshi mirrors</b><p class="muted">Uses the title’s MyAnimeList ID. External mirrors may show ads or block embedding. Server availability varies.</p></div><label class="field">Audio<select class="select" id="senshi-audio"><option value="sub">Sub</option><option value="dub">Dub</option></select></label><button class="btn primary" ${m.idMal ? '' : 'disabled'}>Load episode ${ep} servers</button>${m.idMal ? '' : html`<p role="alert">No MyAnimeList ID is available for this title.</p>`}<div id="senshi-streams" aria-live="polite"></div></form>`);
@@ -543,6 +888,7 @@ export default async function watch(ctx) {
     $('#senshi-load', panel).addEventListener('submit', load);
     if (m.idMal) $('#senshi-load', panel).requestSubmit();
   }
+
   function animeggView() {
     placeholder('film', 'AnimeGG', 'Search for this title.');
     render(panel, html`${deploymentResults()}<form id="animegg-search" class="mine-form glass"><label class="field">Title<input class="input" id="animegg-query" value="${item.title}" required minlength="3" maxlength="150"></label><button class="btn primary">${icon('search')} Search provider</button><p class="muted">Select the exact series and season.</p></form>`);
@@ -591,6 +937,79 @@ export default async function watch(ctx) {
     $('#animegg-search', panel).addEventListener('submit', search);
     $('#animegg-search', panel).requestSubmit();
   }
+
+  function animeheavenView() {
+    placeholder('film', 'AnimeHeaven', 'Search AnimeHeaven (direct MP4)…');
+    render(panel, html`${deploymentResults()}<form id="ah-search" class="mine-form glass"><label class="field">Title<input class="input" id="ah-query" value="${item.title}" required minlength="2"></label><button class="btn primary">${icon('search')} Search AnimeHeaven</button></form>`);
+    const controller = sourceController;
+    const current = () => ctx.alive() && active.kind === 'animeheaven' && !controller.signal.aborted;
+    let serial = 0;
+    const search = async (e) => {
+      e.preventDefault();
+      const task = ++serial;
+      try {
+        const base = baseUrl(PROVIDER_ENDPOINTS.streamWorker);
+        render($('#deployment-results', panel), html`<p class="muted">Searching…</p>`);
+        const data = await animeheavenSearch(base, $('#ah-query', panel).value, controller.signal);
+        if (!current() || task !== serial) return;
+        const results = Array.isArray(data.results) ? data.results : [];
+        if (!results.length) throw new Error('No titles found on AnimeHeaven.');
+        render($('#deployment-results', panel), html`<label class="field">Series<select id="ah-title" class="select">${results.map((r) => html`<option value="${r.id}">${r.title}</option>`)}</select></label><button type="button" class="btn primary" id="ah-play">${icon('play')} Play episode ${ep}</button><div id="ah-streams"></div>`);
+        $('#ah-play', panel).addEventListener('click', async () => {
+          const playTask = ++serial;
+          try {
+            const seriesId = $('#ah-title', panel).value;
+            const listing = await animeheavenEpisodes(base, seriesId, controller.signal);
+            if (!current() || playTask !== serial) return;
+            const found = (listing.episodes || []).find((x) => Number(x.number) === ep);
+            if (!found) throw new Error(`Episode ${ep} not found on AnimeHeaven.`);
+            const watchData = await animeheavenWatch(base, found.key, controller.signal);
+            if (!current() || playTask !== serial) return;
+            const s = (watchData.streams || [])[0];
+            if (!s?.url) throw new Error('No MP4 stream returned.');
+            mountPlayer({ src: s.url, format: s.type === 'hls' ? 'hls' : undefined, crossOrigin: true, label: item.title, poster: item.cover, autoplay: getSettings().autoplay !== false, introEnd: defaultIntro });
+          } catch (err) { if (current() && playTask === serial && err.name !== 'AbortError') render($('#ah-streams', panel), html`<p role="alert">${err.message}</p>`); }
+        });
+      } catch (err) { if (current() && task === serial) deploymentError(err); }
+    };
+    $('#ah-search', panel).addEventListener('submit', search);
+    $('#ah-search', panel).requestSubmit();
+  }
+
+  function anizoneView() {
+    placeholder('film', 'AniZone', 'Search AniZone (HLS + Subtitles)…');
+    render(panel, html`${deploymentResults()}<form id="az-search" class="mine-form glass"><label class="field">Title<input class="input" id="az-query" value="${item.title}" required minlength="2"></label><button class="btn primary">${icon('search')} Search AniZone</button></form>`);
+    const controller = sourceController;
+    const current = () => ctx.alive() && active.kind === 'anizone' && !controller.signal.aborted;
+    let serial = 0;
+    const search = async (e) => {
+      e.preventDefault();
+      const task = ++serial;
+      try {
+        const base = baseUrl(PROVIDER_ENDPOINTS.streamWorker);
+        render($('#deployment-results', panel), html`<p class="muted">Searching…</p>`);
+        const data = await anizoneSearch(base, $('#az-query', panel).value, controller.signal);
+        if (!current() || task !== serial) return;
+        const results = Array.isArray(data.results) ? data.results : [];
+        if (!results.length) throw new Error('No titles found on AniZone.');
+        render($('#deployment-results', panel), html`<label class="field">Series<select id="az-title" class="select">${results.map((r) => html`<option value="${r.slug}">${r.title}</option>`)}</select></label><button type="button" class="btn primary" id="az-play">${icon('play')} Play episode ${ep}</button><div id="az-streams"></div>`);
+        $('#az-play', panel).addEventListener('click', async () => {
+          const playTask = ++serial;
+          try {
+            const slug = $('#az-title', panel).value;
+            const watchData = await anizoneWatch(base, slug, ep, controller.signal);
+            if (!current() || playTask !== serial) return;
+            const s = (watchData.streams || [])[0];
+            if (!s?.url) throw new Error('No AniZone HLS stream returned.');
+            mountPlayer({ src: s.url, subtitle: s.tracks, format: 'hls', crossOrigin: true, label: item.title, poster: item.cover, autoplay: getSettings().autoplay !== false, introEnd: defaultIntro });
+          } catch (err) { if (current() && playTask === serial && err.name !== 'AbortError') render($('#az-streams', panel), html`<p role="alert">${err.message}</p>`); }
+        });
+      } catch (err) { if (current() && task === serial) deploymentError(err); }
+    };
+    $('#az-search', panel).addEventListener('submit', search);
+    $('#az-search', panel).requestSubmit();
+  }
+
   function anipubView() {
     placeholder('film', 'AniPub', 'Search the AniPub catalogue and select the matching title.');
     render(panel, html`${deploymentResults()}<form id="anipub-search" class="mine-form glass"><label class="field">Title<input class="input" id="anipub-query" value="${item.title}" required></label><button class="btn">${icon('search')} Search AniPub</button></form>`);
@@ -608,7 +1027,6 @@ export default async function watch(ctx) {
         if (!results.length) throw new Error('No matching titles found. Try another title.');
         render($('#deployment-results', panel), html`<label class="field">Choose the matching title<select class="select" id="anipub-title">${results.map((r) => html`<option value="${r.Id}">${r.Name}</option>`)}</select></label><label class="field">Audio<select class="select" id="anipub-audio"><option value="sub">Sub</option><option value="dub">Dub</option></select></label><button class="btn primary" id="anipub-play">${icon('play')} Open episode ${ep}</button><div id="anipub-link"></div>`);
         $('#anipub-play', panel).addEventListener('click', () => playAniPub(base, $('#anipub-title', panel).value, $('#anipub-audio', panel).value, $('#anipub-link', panel)));
-
       } catch (error) { if (current() && lookup === lookupSerial) deploymentError(error); }
     };
     $('#anipub-search', panel).addEventListener('submit', search);
@@ -626,10 +1044,8 @@ export default async function watch(ctx) {
         if (current() && task === lookupSerial && error.name !== 'AbortError') render(box, html`<p role="alert">${error.message} <a href="${page}" target="_blank" rel="noopener noreferrer">Open on AniPub</a>.</p>`);
       }
     }
-
   }
 
-  /* ----- Internet Archive free library ----- */
   async function libraryView(query) {
     placeholder('film', 'Free & open library', 'Search public-domain and Creative-Commons videos from the Internet Archive.');
     const q0 = query ?? item.title;
@@ -665,7 +1081,6 @@ export default async function watch(ctx) {
     });
   }
 
-  /* ---------- events ---------- */
   on(ctx.el, 'click', '[data-src]', (e, t) => { select(tabs.find((x) => x.id === t.dataset.src)); $(`[data-src="${t.dataset.src}"]`, ctx.el)?.focus({ preventScroll: true }); });
   $('#tabs', ctx.el).addEventListener('keydown', (e) => {
     if (!e.target.closest('[data-src]')) return;
@@ -678,7 +1093,7 @@ export default async function watch(ctx) {
     revealInTrack($('#tabs'), button);
     setTimeout(syncSlider, 320);
   });
-  $('#markbtn').addEventListener('click', () => { const on_ = toggleMark('anime', id, ep); if (on_) { const e = getEntry('anime', id); if (!e || ep > (e.progress || 0)) saveEntry('anime', id, { progress: ep, status: e?.status || 'current' }, { title: item.title, cover: item.cover, total: m.episodes, format: m.format, contentRating: item.contentRating }); } });
+  $('#markbtn').addEventListener('click', () => { const on_ = toggleMark('anime', id, ep); if (on_) { const e = getEntry('anime', id); if (!e || ep > (e.progress || 0)) saveEntry('anime', id, { progress: ep, status: e?.status || 'current' }, { title: item.title, cover: item.cover, total: m.episodes, format: m.format, genres: item.genres, contentRating: item.contentRating }); } });
   $('#autonext').addEventListener('change', (e) => setSetting('autoNext', e.target.checked));
   $('#episode-search')?.addEventListener('input', (event) => {
     const query = event.target.value.trim().toLowerCase(); let visible = 0;
@@ -696,6 +1111,7 @@ export default async function watch(ctx) {
     if (['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName) || e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.key.toLowerCase() === 'n' && ep < count) go(`/watch/${id}/${ep + 1}${sourceQuery()}`);
     if (e.key.toLowerCase() === 'p' && ep > 1) go(`/watch/${id}/${ep - 1}${sourceQuery()}`);
+    if (e.key.toLowerCase() === 't' && !player) toggleTheater();
   };
   document.addEventListener('keydown', onKey);
   ctx.cleanup(() => document.removeEventListener('keydown', onKey));

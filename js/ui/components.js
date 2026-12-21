@@ -2,7 +2,7 @@
 
 import { html, raw, $, $$, on, fmtCountdown, fmtNum, titleCase, seasonLabel, esc } from '../util.js';
 import { icon } from './icons.js';
-import { getSettings, getEntry, saveEntry, removeEntry, STATUSES, statusLabel, subscribe, getPos } from '../store.js';
+import { getSettings, getEntry, saveEntry, removeEntry, STATUSES, statusLabel, subscribe, getPos, getCollections, toggleCollectionItem, collectionsForItem } from '../store.js';
 
 export const PLACEHOLDER = new URL('../../assets/cover-placeholder.svg', import.meta.url).href;
 
@@ -29,6 +29,7 @@ export function fromAnime(m) {
     type: 'anime', id: String(m.id), title: titleOf(m), cover: m.coverImage?.extraLarge || m.coverImage?.large || '',
     color: m.coverImage?.color, banner: m.bannerImage, score: m.averageScore ? (m.averageScore / 10).toFixed(1) : null,
     sub: bits.join(' · '), total: m.episodes || null, format: m.format, status: m.status, next: m.nextAiringEpisode,
+    genres: Array.isArray(m.genres) ? m.genres.slice(0, 6) : [],
     href: `#/anime/${m.id}`, raw: m, contentRating: m.isAdult ? 'pornographic' : 'safe',
   });
 }
@@ -158,11 +159,21 @@ export function openLibraryMenu(anchor, key) {
   const item = lookup(key);
   if (!item) return;
   const e = getEntry(item.type, item.id);
+  const cols = Object.keys(getCollections());
+  const inCols = new Set(collectionsForItem(key));
   const el = popover(anchor, html`
     <div class="ph">${item.type === 'manga' ? 'Reading list' : 'Watch list'}</div>
     ${STATUSES.map((s) => html`<button data-status="${s}" class="${e?.status === s ? 'on' : ''}">${icon(e?.status === s ? 'check' : 'bookmark')} ${statusLabel(s, item.type)}</button>`)}
+    ${cols.length ? html`<hr><div class="ph">Collections</div>${cols.map((c) => html`<button data-col="${c}" class="${inCols.has(c) ? 'on' : ''}">${icon(inCols.has(c) ? 'check' : 'folder')} ${c}</button>`)}` : ''}
     ${e ? html`<hr><button data-status="__remove">${icon('trash')} Remove from list</button>` : ''}`);
   el.addEventListener('click', (ev) => {
+    const colBtn = ev.target.closest('button[data-col]');
+    if (colBtn) {
+      const added = toggleCollectionItem(colBtn.dataset.col, key);
+      toast(`${added ? 'Added to' : 'Removed from'} “${colBtn.dataset.col}”`);
+      closePopover();
+      return;
+    }
     const b = ev.target.closest('button[data-status]');
     if (!b) return;
     setStatus(item, b.dataset.status);
@@ -173,7 +184,7 @@ export function setStatus(item, status) {
   if (status === '__remove') { removeEntry(item.type, item.id); toast('Removed from your list'); return; }
   const patch = { status };
   if (status === 'completed' && item.total) patch.progress = item.total;
-  saveEntry(item.type, item.id, patch, { title: item.title, cover: item.cover, total: item.total, format: item.format, contentRating: item.contentRating });
+  saveEntry(item.type, item.id, patch, { title: item.title, cover: item.cover, total: item.total, format: item.format, genres: item.genres || [], contentRating: item.contentRating });
   toast(`Added to “${statusLabel(status, item.type)}”`);
 }
 
