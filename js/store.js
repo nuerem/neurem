@@ -31,6 +31,7 @@ export const DEFAULT_SETTINGS = {
   readerMode: 'vertical', // vertical | ltr | rtl
   readerFit: 'width',     // width | height | original
   readerDataSaver: false,
+  readerAutoNext: true,   // auto-scroll continues into the next chapter after a short countdown
   autoNext: true,
   autoSkipIntro: false,
   aniskipEnabled: true,

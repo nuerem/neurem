@@ -1222,6 +1222,59 @@ try {
         && resumed.pressed === 'true' && resumed.y > afterLoad.y + 120 && paused && stoppedAtEnd;
     } finally { heldImage = null; }
   })());
+  check('auto-scroll transitions to the next chapter and keeps scrolling', await (async () => {
+    const mangaId = '00000000-0000-4000-8000-000000000000';
+    const ch1 = `/read/${mangaId}/11111111-0000-4000-8000-000000000001`;
+    const ch2Id = '11111111-0000-4000-8000-000000000002';
+    await visit(ch1, '.reader-dock', { timeout: 10000 });
+    const toggleWorks = await page.evaluate(() => {
+      const toggle = document.querySelector('#reader-autonext');
+      if (!toggle) return false;
+      const byDefault = toggle.checked;
+      toggle.checked = false; toggle.dispatchEvent(new Event('change', { bubbles: true }));
+      const off = JSON.parse(localStorage.getItem('nx:settings') || '{}').readerAutoNext === false;
+      toggle.checked = true; toggle.dispatchEvent(new Event('change', { bubbles: true }));
+      const on = JSON.parse(localStorage.getItem('nx:settings') || '{}').readerAutoNext === true;
+      return byDefault && off && on;
+    });
+    const shorten = async () => page.evaluate(async () => {
+      const s = await import('./js/store.js');
+      s.setSetting('readerSpeed', 250);
+      document.querySelectorAll('.reader-view .rpage').forEach((img) => { img.style.minHeight = '90px'; img.style.height = '90px'; });
+      window.scrollTo({ top: 0, behavior: 'instant' });
+    });
+    await shorten();
+    await page.click('[data-reader-auto]');
+    await page.waitForSelector('.reader-next', { timeout: 8000 });
+    const card = await page.$eval('.reader-next', (e) => {
+      const r = e.getBoundingClientRect(), dock = document.querySelector('.reader-dock').getBoundingClientRect();
+      return {
+        text: e.textContent,
+        inView: r.top >= 0 && r.bottom <= innerHeight && r.left >= 0 && r.right <= innerWidth,
+        aboveDock: r.bottom <= dock.top + 1,
+        count: e.querySelector('.reader-next-count')?.textContent || '',
+        stopped: document.querySelector('[data-reader-auto]').getAttribute('aria-pressed') === 'false',
+      };
+    });
+    // "Stay here" cancels the transition and leaves the reader on this chapter.
+    await page.$eval('.reader-next [data-next-cancel]', (e) => e.click());
+    const cancelled = await page.evaluate((want) => !document.querySelector('.reader-next') && location.hash.endsWith(want) && document.querySelector('[data-reader-auto]').getAttribute('aria-pressed') === 'false', ch1.split('/').pop());
+    // Start again and let the countdown finish this time.
+    await shorten();
+    await page.click('[data-reader-auto]');
+    await page.waitForSelector('.reader-next', { timeout: 8000 });
+    await page.waitForFunction((want) => location.hash.endsWith(want) && document.querySelectorAll('.reader-view .rpage').length === 8, { timeout: 10000 }, ch2Id);
+    const arrived = await page.evaluate((want) => ({ hashOk: location.hash.endsWith(want), title: document.title, cardGone: !document.querySelector('.reader-next') }), ch2Id);
+    await page.waitForFunction(() => document.querySelector('[data-reader-auto]')?.getAttribute('aria-pressed') === 'true', { timeout: 5000 });
+    const y0 = await page.evaluate(() => window.scrollY);
+    await page.waitForFunction((y) => window.scrollY > y + 80, { timeout: 6000 }, y0);
+    const resumed = await page.evaluate(() => ({ pressed: document.querySelector('[data-reader-auto]').getAttribute('aria-pressed'), y: window.scrollY }));
+    await page.click('[data-reader-auto]');
+    await page.evaluate(async () => { (await import('./js/store.js')).setSetting('readerSpeed', 100); });
+    return toggleWorks && card.text.includes('Next chapter') && card.inView && card.aboveDock && ['3', '2', '1'].includes(card.count) && card.stopped
+      && cancelled && arrived.hashOk && arrived.title.includes('Ch. 2') && arrived.cardGone
+      && resumed.pressed === 'true' && resumed.y > y0 + 80;
+  })());
 
   console.log('Tracker, discover, settings');
   check('add to list from card menu', await (async () => {

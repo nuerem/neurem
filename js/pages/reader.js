@@ -71,7 +71,7 @@ export default async function reader(ctx) {
     <div class="row" style="justify-content:center">
       ${prev ? html`<a class="btn" href="#/read/${id}/${prev.id}">${icon('chevL')} Previous</a>` : ''}
       <a class="btn" href="#/manga/${id}">${icon('list')} Chapters</a>
-      ${next ? html`<a class="btn primary lg" href="#/read/${id}/${next.id}" id="nextbtn">Next chapter ${icon('chevR')}</a>` : html`<a class="btn primary" href="#/manga/${id}">Back to ${item.title}</a>`}
+      ${next ? html`<a class="btn primary lg" href="#/read/${id}/${next.id}" id="nextbtn" data-next-chapter>Next chapter ${icon('chevR')}</a>` : html`<a class="btn primary" href="#/manga/${id}">Back to ${item.title}</a>`}
     </div></div>`;
 
   const markRead = () => {

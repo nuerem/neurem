@@ -1,6 +1,10 @@
 import { html } from '../util.js';
 import { icon } from './icons.js';
 import { getSettings, setSetting } from '../store.js';
+import { go } from '../router.js';
+
+// Set right before auto-scroll turns the page so the next chapter's reader keeps scrolling.
+let resumeFor = null; // { hash, until }
 
 // One compact reader dock across MangaDex, Asura and scan readers.
 // Source readers supply their page list in the DOM; MangaDex supplies its own renderer.
@@ -18,7 +22,8 @@ export function attachReaderTools(ctx, reader, pageCount, jump, options = {}) {
     <input id="reader-width" type="range" min="50" max="100" step="5" aria-label="Page width in fit-width mode"><small>In width fit mode.</small>
     <label for="reader-gap">Space between pages <output id="reader-gap-value"></output></label><input id="reader-gap" type="range" min="0" max="40" step="5">
     <form id="reader-jump"><label for="reader-page">Jump to page (1–${pageCount})</label><div class="row"><input class="input" id="reader-page" type="number" min="1" max="${pageCount}" value="1" required><button class="btn sm">Go</button></div></form>
-    <label for="reader-speed">Auto-scroll speed <output id="reader-speed-value"></output></label><input id="reader-speed" type="range" min="30" max="250" step="10"><small>Tap play in the dock to start scrolling. Stops at the end.</small>
+    <label for="reader-speed">Auto-scroll speed <output id="reader-speed-value"></output></label><input id="reader-speed" type="range" min="30" max="250" step="10"><small>Tap play in the dock to start scrolling. Stops at the end, or continues in the next chapter when auto-next is on.</small>
+    <label class="reader-saver"><input id="reader-autonext" type="checkbox" ${getSettings().readerAutoNext !== false ? 'checked' : ''}> Auto next chapter when auto-scroll reaches the end</label>
     <div class="reader-panel-actions"><button class="btn sm" type="button" id="reader-top">Back to top</button><button class="btn sm" type="button" id="reader-full">Fullscreen</button></div><p class="reader-full-status" role="status"></p>
   </div>`.toString();
   const dock = document.createElement('div');
@@ -30,6 +35,7 @@ export function attachReaderTools(ctx, reader, pageCount, jump, options = {}) {
   const dockCount = dock.querySelector('[data-reader-count]'), autoButton = dock.querySelector('[data-reader-auto]');
   let current = 0, raf = 0, last = 0, running = false, scrollQueued = false;
   let carry = 0, endSince = 0, lastPromote = 0;
+  let nextTimer = 0, nextTicker = 0, nextCard = null, resumeTimer = 0;
   const rootEl = document.documentElement;
   let prevScrollBehavior = null, prevOverflowAnchor = null;
   const clamp = (n, min, max) => Math.max(min, Math.min(max, n));
@@ -69,6 +75,7 @@ export function attachReaderTools(ctx, reader, pageCount, jump, options = {}) {
     }
   };
   const goPage = (index) => {
+    cancelNext();
     current = clamp(index, 0, pageCount - 1);
     if (jump) jump(current);
     else if (mode() === 'vertical') wrappers()[current]?.scrollIntoView({ block: 'start', behavior: 'instant' });
@@ -104,6 +111,45 @@ export function attachReaderTools(ctx, reader, pageCount, jump, options = {}) {
     }
     autoButton.setAttribute('aria-pressed', 'false'); autoButton.setAttribute('aria-label', 'Start auto-scroll'); autoButton.innerHTML = icon('play').toString();
   };
+  const nextLink = () => reader.querySelector('.reader-end [data-next-chapter][href]');
+  const cancelNext = () => {
+    clearTimeout(nextTimer); clearInterval(nextTicker); nextTimer = 0; nextTicker = 0;
+    if (nextCard) { nextCard.remove(); nextCard = null; }
+  };
+  const goNext = (link) => {
+    const href = link.getAttribute('href') || '';
+    cancelNext();
+    if (!href) return;
+    const hash = href.startsWith('#') ? href : `#${href}`;
+    resumeFor = { hash, until: Date.now() + 30000 };
+    go(hash.slice(1));
+  };
+  // A short, cancellable countdown at the end of the chapter. The next chapter's reader
+  // consumes resumeFor and starts auto-scrolling again on its own.
+  const startNextCountdown = (link) => {
+    cancelNext();
+    const seconds = 3;
+    const label = link.textContent.trim() || 'Next chapter';
+    nextCard = document.createElement('div');
+    nextCard.className = 'reader-next';
+    nextCard.setAttribute('role', 'region'); nextCard.setAttribute('aria-label', 'Next chapter countdown');
+    nextCard.innerHTML = html`<div class="reader-next-copy" aria-live="polite"><small>Chapter finished · auto-scroll continues</small><b>${label}</b></div>
+      <div class="reader-next-bar"><i style="animation-duration:${seconds}s"></i></div>
+      <div class="reader-next-row"><span class="reader-next-meta"><span>Next chapter in</span><span class="reader-next-count" aria-hidden="true">${seconds}</span><span>s</span></span>
+        <div class="reader-next-actions"><button type="button" class="btn sm" data-next-cancel>Stay here</button><button type="button" class="btn sm primary" data-next-go>Read now</button></div></div>`.toString();
+    reader.append(nextCard);
+    nextCard.querySelector('[data-next-cancel]').addEventListener('click', cancelNext);
+    nextCard.querySelector('[data-next-go]').addEventListener('click', () => goNext(link));
+    const countEl = nextCard.querySelector('.reader-next-count');
+    let left = seconds;
+    nextTicker = setInterval(() => { left -= 1; if (left >= 1 && countEl) countEl.textContent = String(left); }, 1000);
+    nextTimer = setTimeout(() => goNext(link), seconds * 1000);
+  };
+  const finishAuto = () => {
+    stopAuto();
+    const link = nextLink();
+    if (link && getSettings().readerAutoNext !== false) startNextCountdown(link);
+  };
   const tick = (time) => {
     if (!running) return;
     // Frame-time based, but keep a fractional carry so slow speeds still advance on browsers
@@ -120,13 +166,14 @@ export function attachReaderTools(ctx, reader, pageCount, jump, options = {}) {
       // as those pages expand the strip; only stop once every page is settled at the real end.
       if (pageImages().some(isPendingPage)) endSince = 0;
       else if (!endSince) endSince = time;
-      else if (time - endSince >= 900) { stopAuto(); return; }
+      else if (time - endSince >= 900) { finishAuto(); return; }
     } else endSince = 0;
     raf = requestAnimationFrame(tick);
   };
   const startAuto = () => {
     if (mode() !== 'vertical') { box.open = true; box.querySelector('.reader-full-status').textContent = 'Auto-scroll is available in long strip mode.'; return; }
     if (running) { stopAuto(); return; }
+    cancelNext();
     running = true; last = 0; carry = 0; endSince = 0; lastPromote = 0;
     // Inline `auto` bypasses the site-wide smooth scrolling so every frame advances at once
     // (even on browsers without the 'instant' scroll behavior). Disable scroll anchoring while
@@ -147,9 +194,10 @@ export function attachReaderTools(ctx, reader, pageCount, jump, options = {}) {
   width.addEventListener('input', () => { setWidth(width.value); setSetting('readerWidth', Number(width.value)); });
   gap.addEventListener('input', () => { setGap(gap.value); setSetting('readerGap', Number(gap.value)); });
   speed.addEventListener('input', () => { setRange(speed, '#reader-speed-value', speed.value, 'px/s'); setSetting('readerSpeed', Number(speed.value)); });
+  box.querySelector('#reader-autonext').addEventListener('change', (event) => { setSetting('readerAutoNext', event.target.checked); if (!event.target.checked) cancelNext(); });
   box.querySelector('#reader-layout').addEventListener('click', (event) => {
     const button = event.target.closest('[data-reader-mode]'); if (!button) return;
-    stopAuto(); const nextMode = button.dataset.readerMode;
+    stopAuto(); cancelNext(); const nextMode = button.dataset.readerMode;
     setSetting('readerMode', nextMode);
     if (options.setMode) options.setMode(nextMode); else reader.dataset.mode = nextMode;
     applyChoices(); goPage(current);
@@ -205,11 +253,19 @@ export function attachReaderTools(ctx, reader, pageCount, jump, options = {}) {
     goPage(current + ((x >= .65) === (mode() === 'ltr') ? 1 : -1));
   };
   reader.addEventListener('click', onPageTap);
-  const observer = new MutationObserver(() => { applyChoices(); onScroll(); if (mode() !== 'vertical') stopAuto(); });
+  const observer = new MutationObserver(() => { applyChoices(); onScroll(); if (mode() !== 'vertical') { stopAuto(); cancelNext(); } });
   observer.observe(reader, { attributes: true, attributeFilter: ['data-mode', 'data-fit'] });
   if (!sourceReader) observer.observe(reader.querySelector('.reader-view'), { childList: true });
   window.addEventListener('scroll', onScroll, { passive: true }); document.addEventListener('fullscreenchange', syncFull); document.addEventListener('keydown', onKey, true);
   if (sourceReader) { const saved = getSettings(); reader.dataset.mode = ['vertical', 'ltr', 'rtl'].includes(saved.readerMode) ? saved.readerMode : 'vertical'; reader.dataset.fit = ['width', 'height', 'original'].includes(saved.readerFit) ? saved.readerFit : 'width'; if (mode() !== 'vertical') goPage(0); }
   applyChoices(); updateCount();
-  ctx.cleanup(() => { stopAuto(); observer.disconnect(); endObserver?.disconnect(); reader.removeEventListener('load', onImageLoad, true); reader.removeEventListener('click', onPageTap); window.removeEventListener('scroll', onScroll); document.removeEventListener('fullscreenchange', syncFull); document.removeEventListener('keydown', onKey, true); box.remove(); dock.remove(); });
+  // If we arrived here from an auto-scroll chapter transition, keep scrolling the new chapter.
+  if (resumeFor) {
+    const pending = resumeFor; resumeFor = null;
+    const target = pending.hash.startsWith('#') ? pending.hash : `#${pending.hash}`;
+    if (pending.until > Date.now() && location.hash === target && mode() === 'vertical') {
+      resumeTimer = setTimeout(() => { resumeTimer = 0; if (!running) startAuto(); }, 350);
+    }
+  }
+  ctx.cleanup(() => { stopAuto(); cancelNext(); clearTimeout(resumeTimer); resumeTimer = 0; observer.disconnect(); endObserver?.disconnect(); reader.removeEventListener('load', onImageLoad, true); reader.removeEventListener('click', onPageTap); window.removeEventListener('scroll', onScroll); document.removeEventListener('fullscreenchange', syncFull); document.removeEventListener('keydown', onKey, true); box.remove(); dock.remove(); });
 }

@@ -43,6 +43,7 @@ export default async function settings(ctx) {
           <select class="select" data-sel="mangaLang" style="width:auto">${LANGS.map(([c, n]) => html`<option value="${c}" ${s.mangaLang === c ? 'selected' : ''}>${n}</option>`)}</select></div>
         <div class="set-row"><div><b>Reading mode</b><small>Webtoon scroll, or paged left-to-right / right-to-left.</small></div>
           <div class="seg">${[['vertical', 'Vertical'], ['ltr', 'LTR'], ['rtl', 'RTL']].map(([v, l]) => html`<button data-set="readerMode" data-v="${v}" class="${s.readerMode === v ? 'on' : ''}">${l}</button>`)}</div></div>
+        <div class="set-row"><div><b>Auto next chapter</b><small>When auto-scroll reaches the end, count down briefly and keep scrolling in the next chapter.</small></div>${toggle('readerAutoNext', s.readerAutoNext !== false)}</div>
         <div class="set-row"><div><b>Image fit</b></div>
           <div class="seg">${[['width', 'Width'], ['height', 'Height'], ['original', 'Original']].map(([v, l]) => html`<button data-set="readerFit" data-v="${v}" class="${s.readerFit === v ? 'on' : ''}">${l}</button>`)}</div></div>
         <div class="set-row"><div><b>18+ anime &amp; manga</b><small>Off by default. Enables the Hentai catalogue and adult manga sources. Self-declaration and a math question are not age verification.</small></div>${toggle('adultManga', s.adultManga)}</div>
