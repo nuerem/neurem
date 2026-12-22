@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { baseUrl, instantEmbed, aniweebEmbed, extraEmbed, EXTRA_PLAYERS, anipmEmbed, vidlinkEmbed, babastreamEmbed, fouranimoDirect, animeheavenSearch, animeheavenEpisodes, animeheavenWatch, anizoneSearch, anizoneEpisodes, anizoneWatch, animeggSearch, animeggEpisodes, animeggWatch, senshiWatch, anipubSearch, anipubPlayer } from '../js/api/community.js';
+import { baseUrl, instantEmbed, aniweebEmbed, extraEmbed, EXTRA_PLAYERS, anipmEmbed, vidlinkEmbed, babastreamEmbed, strmEmbed, strmConnectMessage, strmHostEvent, STRM_ORIGIN, STRM_TRACKS, fouranimoDirect, animeheavenSearch, animeheavenEpisodes, animeheavenWatch, anizoneSearch, anizoneEpisodes, anizoneWatch, animeggSearch, animeggEpisodes, animeggWatch, senshiWatch, anipubSearch, anipubPlayer } from '../js/api/community.js';
 
 assert.equal(instantEmbed(154587, 2), 'https://megaplay.buzz/stream/ani/154587/2/sub');
 assert.equal(instantEmbed('154587', 2, 'dub'), 'https://megaplay.buzz/stream/ani/154587/2/dub');
@@ -37,6 +37,29 @@ assert.ok(!new URL(vidlinkEmbed(21, 1, 'dub', { autoplay: false, startAt: 2 })).
 assert.throws(() => vidlinkEmbed(21, 1, 'raw'));
 assert.throws(() => vidlinkEmbed('../1', 1, 'sub'));
 assert.equal(vidlinkEmbed(21, 1, 'sub', { primaryColor: 'javascript:x' }).includes('primaryColor'), false);
+
+// Strm.cx embed builder + host-protocol helpers.
+assert.equal(strmEmbed(154587, 2), 'https://strm.cx/stream/anilist/154587/2/sub');
+assert.equal(strmEmbed('154587', 2, { audio: 'dub' }), 'https://strm.cx/stream/anilist/154587/2/dub');
+assert.equal(strmEmbed(154587, 2, { track: 'dub' }), 'https://strm.cx/stream/anilist/154587/2/dub');
+assert.equal(strmEmbed(21, 3, { track: 'hsub' }), 'https://strm.cx/stream/anilist/21/3/hsub');
+assert.equal(strmEmbed(21, 3, { track: 'ssub', catalog: 'mal' }), 'https://strm.cx/stream/mal/21/3/ssub');
+const strm = new URL(strmEmbed(21, 3, { track: 'hsub', color: '8B5CF6', autoplay: true, startAt: 125.9 }));
+assert.equal(strm.origin, 'https://strm.cx');
+assert.equal(strm.pathname, '/stream/anilist/21/3/hsub');
+assert.equal(strm.searchParams.get('color'), '8b5cf6');
+assert.equal(strm.searchParams.get('autoplay'), '1');
+assert.equal(strm.searchParams.get('start'), '125');
+assert.equal(strmEmbed(21, 1, { autoplay: false }), 'https://strm.cx/stream/anilist/21/1/sub?autoplay=0');
+assert.ok(!new URL(strmEmbed(21, 1, { startAt: 4, color: 'red' })).searchParams.has('start'), 'tiny saved positions and invalid colors are skipped');
+assert.ok(!new URL(strmEmbed(21, 1, { color: 'javascript' })).searchParams.has('color'));
+for (const args of [['../1', 1], [0, 1], [1, 0], [1, 1.5], [1, 1, { track: 'raw' }], [1, 1, { catalog: 'kitsu' }]]) assert.throws(() => strmEmbed(...args));
+assert.equal(STRM_ORIGIN, 'https://strm.cx');
+assert.deepEqual(STRM_TRACKS, ['sub', 'hsub', 'ssub', 'dub']);
+assert.deepEqual(strmConnectMessage(), { protocol: 'strmcx/v1', type: 'connect' });
+assert.deepEqual(strmHostEvent({ protocol: 'strmcx/v1', type: 'event', event: 'strmcx-time-update', payload: { currentTime: 12, duration: 100 } }), { event: 'strmcx-time-update', payload: { currentTime: 12, duration: 100 } });
+assert.deepEqual(strmHostEvent({ protocol: 'strmcx/v1', type: 'event', event: 'strmcx-ended' }), { event: 'strmcx-ended', payload: {} });
+for (const bad of [null, 'strmcx-ended', { protocol: 'other', type: 'event', event: 'strmcx-ended' }, { protocol: 'strmcx/v1', type: 'command', command: 'seek' }, { protocol: 'strmcx/v1', type: 'event', event: 'timeupdate' }]) assert.equal(strmHostEvent(bad), null);
 
 // AnimeHeaven & AniZone worker clients.
 assert.throws(() => animeheavenSearch('https://example.org', 'a'));

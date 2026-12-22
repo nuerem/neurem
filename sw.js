@@ -1,6 +1,6 @@
 // A release is an immutable app shell. Never revalidate individual cached modules:
 // combining files from different releases can break JavaScript imports.
-const VERSION = 'nx-v25';
+const VERSION = 'nx-v26';
 const META = 'neurem-sw-meta';
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest',

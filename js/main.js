@@ -2,7 +2,7 @@
 
 import { html, render, $, $$, on } from './util.js';
 import { icon } from './ui/icons.js';
-import { applySettings, getSettings, subscribe } from './store.js';
+import { applySettings, getSettings, setSetting, subscribe } from './store.js';
 import { getProfile } from './profile.js';
 import { bindGlobalUi, toast } from './ui/components.js';
 import { openPalette, setPaletteType } from './ui/palette.js';
@@ -30,15 +30,21 @@ const NAV = [
   ['discover', 'Discover', '#/discover', 'compass'],
 ];
 
+const THEMES = ['dark', 'oled', 'light'];
+const themeLabel = (t) => (t === 'oled' ? 'OLED' : `${t[0].toUpperCase()}${t.slice(1)}`);
+
 function drawShell() {
   const navItems = getSettings().adultManga === true ? [...NAV.slice(0, 2), ['adult', 'Hentai', '#/adult', 'film'], ...NAV.slice(2)] : NAV;
   const p = getProfile();
+  const theme = getSettings().theme;
+  const nextTheme = THEMES[(THEMES.indexOf(theme) + 1) % THEMES.length] || 'dark';
   render($('#topbar'), html`
     <a class="brand" href="#/" aria-label="Neurem home"><span class="brand-emblem" aria-hidden="true"><img src="assets/icon-192.png" alt="" width="32" height="32"><i></i><em></em></span><span>Neu<b>rem</b></span></a>
     <nav class="nav" aria-label="Main">${navItems.map(([k, label, href]) => html`<a href="${href}" data-nav="${k}">${label}</a>`)}</nav>
     <div class="topbar-spacer"></div>
     <div class="top-actions">
       <button class="search-trigger" data-action="search" aria-label="Search">${icon('search')}<span>Search anime &amp; manga</span><kbd>/</kbd></button>
+      <button class="icon-btn theme-toggle" data-action="theme" aria-label="Switch theme (currently ${themeLabel(theme)})" title="Theme: ${themeLabel(theme)} · switch to ${themeLabel(nextTheme)}">${icon(theme === 'light' ? 'moon' : 'sparkles')}</button>
       <button class="icon-btn" data-action="scene-search" aria-label="Find anime by screenshot" title="Scene finder (trace.moe)">${icon('camera')}</button>
       <a class="icon-btn profile-nav" href="#/profile" aria-label="My profile (Level ${p.level})" title="Level ${p.level} · ${p.title}">${icon('user')}<span class="lv-pip" aria-hidden="true">${p.level}</span></a>
       <a class="icon-btn" href="#/settings" aria-label="Settings" title="Settings">${icon('settings')}</a>
@@ -55,7 +61,7 @@ function drawShell() {
 }
 drawShell();
 subscribe((kind, detail) => {
-  if (kind === 'import' || kind === 'marks' || (kind === 'settings' && detail.key === 'adultManga')) {
+  if (kind === 'import' || kind === 'marks' || (kind === 'settings' && (detail.key === 'adultManga' || detail.key === 'theme'))) {
     const active = $('[data-nav].active')?.dataset.nav;
     drawShell(); $$('[data-nav]').forEach((a) => a.classList.toggle('active', a.dataset.nav === active)); updateTopbar();
   }
@@ -83,6 +89,13 @@ on(document, 'click', '[data-action="retry"]', () => reload());
 on(document, 'click', '[data-action="reload-app"]', () => location.reload());
 on(document, 'click', '[data-action="shortcuts"]', () => showShortcuts());
 on(document, 'click', '[data-action="whats-new"]', () => showUpdateWindow({ force: true }));
+on(document, 'click', '[data-action="theme"]', () => {
+  const current = getSettings().theme;
+  const next = THEMES[(THEMES.indexOf(current) + 1) % THEMES.length] || 'dark';
+  setSetting('theme', next);
+  toast(`Theme: ${themeLabel(next)}`);
+});
+document.addEventListener('nx:shortcuts', () => showShortcuts());
 
 /* ----- keyboard shortcuts ----- */
 let seq = '';
@@ -110,6 +123,7 @@ function showShortcuts() {
   const rows = [
     ['/  or  Ctrl K', 'Search'], ['g then a / m / l / s', 'Anime / Manga / List / Schedule'], ['g then d / p / c', 'Discover / Profile / Settings'],
     ['Space / K', 'Play / pause video'], ['← →', 'Seek 5s (video) / change page (manga)'], ['J / L', 'Seek 10s'],
+    ['Double-tap ← / →', 'Touch: seek −10s / +10s on the built-in player'],
     ['S', 'Skip intro / outro'], ['C', 'Cycle subtitles'], ['T', 'Theater mode'], ['F / M', 'Fullscreen / Mute'],
     ['N / P', 'Next / previous episode or chapter'], ['?', 'This help'],
   ];

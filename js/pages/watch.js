@@ -6,7 +6,8 @@ import { icon } from '../ui/icons.js';
 import { mediaDetail } from '../api/anilist.js';
 import { anizipMappings, aniskipTimes } from '../api/companion.js';
 import {
-  instantEmbed, aniweebEmbed, anipmEmbed, vidlinkEmbed, babastreamEmbed, EXTRA_PLAYERS, extraEmbed,
+  instantEmbed, aniweebEmbed, anipmEmbed, vidlinkEmbed, babastreamEmbed, strmEmbed, EXTRA_PLAYERS, extraEmbed,
+  strmHostEvent, strmConnectMessage, STRM_ORIGIN, STRM_TRACKS,
   withAutoplay, instantDirect, fouranimoDirect, baseUrl, animeggSearch, animeggEpisodes, animeggWatch,
   animeheavenSearch, animeheavenEpisodes, animeheavenWatch, anizoneSearch, anizoneEpisodes, anizoneWatch,
   senshiWatch, anipubSearch, anipubPlayer, anipubSource,
@@ -61,6 +62,7 @@ export default async function watch(ctx) {
     ...(count > 0 ? [{ id: 'aniweeb', kind: 'aniweeb', label: 'Aniweeb', note: 'Alternate episode player' }] : []),
     // Newly integrated GitHub open-source streaming sources
     ...(count > 0 ? [{ id: 'vidlink', kind: 'vidlink', label: 'VidLink', note: 'MAL-keyed player (Sub, Dub & Hindi)' }] : []),
+    ...(count > 0 ? [{ id: 'strm', kind: 'strm', label: 'Strm.cx', note: 'AniList player with sub, hardsub, softsub & dub tracks' }] : []),
     ...(count > 0 ? [{ id: 'fouranimo', kind: 'fouranimo', label: EXTRA_PLAYERS.fouranimo.label, note: 'NovusCloud / 4Animo player' }] : []),
     ...(count > 0 ? [{ id: 'vidnest_pahe', kind: 'extra', label: EXTRA_PLAYERS.vidnest_pahe.label, note: 'AnimePahe route via VidNest' }] : []),
     ...(count > 0 ? [{ id: 'anilink', kind: 'extra', label: EXTRA_PLAYERS.anilink.label, note: 'AniLink episode player' }] : []),
@@ -92,8 +94,22 @@ export default async function watch(ctx) {
   let active = tabs.find((t) => t.id === ctx.query.src) || defaultTab;
   let player = null;
   let theater = getSettings().theaterMode === true;
-  const killPlayer = () => { player?.destroy(); player = null; };
+  let stageGen = 0;
+  let strmPort = null;
+  const closeStrmBridge = () => { try { strmPort?.close(); } catch { /* already closed */ } strmPort = null; };
+  ctx.cleanup(closeStrmBridge);
+  const killPlayer = () => { stageGen++; player?.destroy(); player = null; closeStrmBridge(); };
   ctx.cleanup(killPlayer);
+
+  /* ---------- source health: failed-tab memory, timed failover & strm.cx port ---------- */
+  const FAILOVER_KINDS = new Set(['instant', 'aniweeb', 'vidlink', 'fouranimo', 'anipm', 'babastream', 'extra', 'strm']);
+  const failedTabs = new Set();
+  let autoFallback = null; // { timer, tick, nextId, label, reason }
+  const cancelAutoFallback = () => {
+    clearTimeout(autoFallback?.timer); clearInterval(autoFallback?.tick);
+    autoFallback = null;
+  };
+  ctx.cleanup(cancelAutoFallback);
 
   const glowColor = item.color || '#8b5cf6';
 
@@ -224,7 +240,10 @@ export default async function watch(ctx) {
   $('#eplist .current')?.scrollIntoView({ block: 'center' });
 
   const paintTabs = () => {
-    render($('#tabs'), tabs.map((t) => html`<button role="tab" aria-selected="${t.id === active.id ? 'true' : 'false'}" tabindex="${t.id === active.id ? '0' : '-1'}" class="chip ${t.id === active.id ? 'active' : ''}" data-src="${t.id}" title="${t.note || ''}">${icon('film')} ${t.label}</button>`));
+    render($('#tabs'), tabs.map((t) => {
+      const failed = failedTabs.has(t.id);
+      return html`<button role="tab" aria-selected="${t.id === active.id ? 'true' : 'false'}" tabindex="${t.id === active.id ? '0' : '-1'}" class="chip ${t.id === active.id ? 'active' : ''} ${failed ? 'failed' : ''}" data-src="${t.id}" title="${failed ? `${t.note || t.label} · failed earlier` : (t.note || '')}">${icon(failed ? 'alert' : 'film')} ${t.label}</button>`;
+    }));
     requestAnimationFrame(() => { syncSlider(); revealInTrack($('#tabs'), $(`[data-src="${active.id}"]`, ctx.el)); });
   };
 
@@ -328,9 +347,65 @@ export default async function watch(ctx) {
     startNextCountdown(left);
   };
 
+  /* ---------- automatic source failover ---------- */
+  const embedWatchdogMs = () => Math.max(150, Number(window.__nxEmbedWatchdogMs) || 15000);
+  const failoverDelayMs = () => Math.max(150, Number(window.__nxAutoFallbackMs) || 4000);
+  const failoverNextTab = () => {
+    const from = tabs.findIndex((t) => t.id === active.id);
+    const pool = tabs.filter((t) => FAILOVER_KINDS.has(t.kind) && t.id !== active.id && !failedTabs.has(t.id));
+    pool.sort((a, b) => ((tabs.indexOf(a) - from + tabs.length) % tabs.length) - ((tabs.indexOf(b) - from + tabs.length) % tabs.length));
+    return pool[0] || null;
+  };
+  const failoverSuggestions = () => tabs.filter((t) => FAILOVER_KINDS.has(t.kind) && t.id !== active.id).slice(0, 3);
+  const failoverNotice = (label, reason, nextTab, extra = []) => {
+    const why = reason === 'watchdog'
+      ? 'This server may be down or blocking embeds. Try another one — availability is controlled by each provider.'
+      : 'Playback stopped before the episode could play — the stream may be offline, blocked or in an unsupported format. Pick another source to keep watching.';
+    return html`<div class="player-sandbox-notice player-failover-notice" role="status">
+      <div><b>${label} isn’t responding</b><p>${why}${nextTab ? html` Switching to <b>${nextTab.label}</b> in <span data-failover-left>${Math.max(1, Math.ceil(failoverDelayMs() / 1000))}s</span> automatically.` : ''}</p></div>
+      <div class="row">
+        ${nextTab ? html`<button type="button" class="btn sm primary" data-src="${nextTab.id}">${nextTab.label} now</button><button type="button" class="btn sm ghost" data-failover-cancel>Stay here</button>` : ''}
+        ${extra.filter((t) => t.id !== nextTab?.id).slice(0, 3).map((t) => html`<button type="button" class="btn sm" data-src="${t.id}">${t.label}</button>`)}
+      </div>
+    </div>`;
+  };
+  function scheduleFailover(nextTab, label, reason) {
+    const ms = failoverDelayMs();
+    let left = Math.max(1, Math.ceil(ms / 1000));
+    render(playerNotice, failoverNotice(label, reason, nextTab, failoverSuggestions()));
+    const tick = setInterval(() => {
+      left = Math.max(0, left - 1);
+      const slot = $('[data-failover-left]', playerNotice);
+      if (slot) slot.textContent = `${Math.max(1, left)}s`;
+    }, 1000);
+    const timer = setTimeout(() => { cancelAutoFallback(); if (ctx.alive()) select(nextTab, { auto: true }); }, ms);
+    autoFallback = { timer, tick, nextId: nextTab.id, label, reason };
+  }
+  function handleSourceFailure(reason = 'player', title = '') {
+    if (!ctx.alive()) return;
+    const tab = active;
+    if (tab.kind === 'library') return;
+    const canFailover = FAILOVER_KINDS.has(tab.kind);
+    if (canFailover) { failedTabs.add(tab.id); paintTabs(); }
+    if (autoFallback) return;
+    const label = title || `${item.title} — ${tab.label}`;
+    const nextTab = canFailover ? failoverNextTab() : null;
+    if (nextTab) scheduleFailover(nextTab, label, reason);
+    else render(playerNotice, failoverNotice(label, reason, null, failoverSuggestions()));
+  }
+  playerNotice.addEventListener('click', (event) => {
+    if (!event.target.closest('[data-failover-cancel]')) return;
+    const info = autoFallback;
+    cancelAutoFallback();
+    const label = info?.label || `${item.title} — ${active.label}`;
+    render(playerNotice, failoverNotice(label, info?.reason || 'watchdog', null, failoverSuggestions()));
+  });
+
   /* ---------- stage rendering ---------- */
-  function mountPlayer({ src, subtitle, format, crossOrigin, label, poster, autoplay = false, introStart = 0, introEnd = 0, outroStart = 0, outroEnd = 0 }) {
+  function mountPlayer({ src, subtitle, format, crossOrigin, label, poster, autoplay = false, introStart = 0, introEnd = 0, outroStart = 0, outroEnd = 0, onFatal = null }) {
     killPlayer();
+    const gen = stageGen;
+    const tabId = active.id;
     cancelNext();
     stage.className = 'stage';
     const effIntroStart = introStart || aniskip.op?.start || 0;
@@ -345,21 +420,33 @@ export default async function watch(ctx) {
       theater, onTheaterToggle: toggleTheater,
       onProgress: (pos, dur) => { setPos(posKey, pos, dur); if (dur && pos / dur > 0.9) toggleMark('anime', id, ep, true); },
       onEnded,
+      onNext: ep < count ? goNext : undefined,
+      nextLabel: ep < count ? `Episode ${ep + 1}` : '',
+      onReplay: () => cancelNext(),
+      onError: (text) => {
+        if (gen !== stageGen || sourceController?.signal.aborted || active.id !== tabId) return;
+        if (/could not start/i.test(text || '')) return;
+        // Views with an embed fallback for the same tab (Instant play) handle their own recovery first.
+        if (onFatal) onFatal(); else handleSourceFailure('player');
+      },
     });
   }
-  function mountEmbed(src, title, sandbox = false) {
+  function mountEmbed(src, title, sandbox = false, opts = {}) {
     killPlayer();
+    const gen = stageGen;
     cancelNext();
     stage.className = 'stage';
     stage.innerHTML = `<div class="video-frame"><iframe src="${esc(src)}" title="${esc(title)}" ${sandbox ? 'sandbox="allow-scripts allow-same-origin allow-forms allow-presentation"' : ''} allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe></div>`;
     const frame = stage.querySelector('iframe');
     let answered = false;
     const watchdog = setTimeout(() => {
-      if (answered || !frame?.isConnected || !ctx.alive()) return;
-      const suggestions = tabs.filter((t) => t.id !== active.id && t.kind !== 'library').slice(0, 3);
-      render(playerNotice, html`<div class="player-sandbox-notice" role="status"><div><b>${title} isn’t responding</b><p>This server may be down or blocking embeds. Try another one — availability is controlled by each provider.</p></div><div class="row">${suggestions.map((t) => html`<button type="button" class="btn sm" data-src="${t.id}">${t.label}</button>`)}</div></div>`);
-    }, 15000);
-    frame?.addEventListener('load', () => { answered = true; clearTimeout(watchdog); }, { once: true });
+      if (answered || !frame?.isConnected || !ctx.alive() || gen !== stageGen) return;
+      handleSourceFailure('watchdog', title);
+    }, embedWatchdogMs());
+    frame?.addEventListener('load', () => {
+      answered = true; clearTimeout(watchdog);
+      if (gen === stageGen && ctx.alive()) opts.onFrame?.(frame);
+    }, { once: true });
     ctx.cleanup(() => clearTimeout(watchdog));
   }
   function placeholder(iconName, title, text) {
@@ -370,10 +457,14 @@ export default async function watch(ctx) {
 
   let sourceController = null;
   ctx.cleanup(() => sourceController?.abort());
-  async function select(tab) {
+  async function select(tab, { auto = false } = {}) {
+    if (!tab) return;
+    cancelAutoFallback();
+    closeStrmBridge();
     sourceController?.abort();
     sourceController = new AbortController();
     active = tab;
+    failedTabs.delete(tab.id);
     paintTabs();
     const suffix = sourceQuery();
     $('#prev').setAttribute('href', `#/watch/${id}/${ep - 1}${suffix}`);
@@ -384,6 +475,7 @@ export default async function watch(ctx) {
     if (tab.kind === 'instant') instantView();
     else if (tab.kind === 'aniweeb') aniweebView();
     else if (tab.kind === 'vidlink') vidlinkView();
+    else if (tab.kind === 'strm') strmView();
     else if (tab.kind === 'fouranimo') fouranimoView();
     else if (tab.kind === 'anipm') anipmView();
     else if (tab.kind === 'babastream') babastreamView();
@@ -463,6 +555,8 @@ export default async function watch(ctx) {
             introStart: direct.intro?.start || 0, introEnd: direct.intro?.end || 0,
             outroStart: direct.outro?.start || 0, outroEnd: direct.outro?.end || 0,
             label: item.title, poster: item.cover, autoplay: getSettings().autoplay !== false,
+            // Enhanced playback died: fall back to this provider's embed before switching tabs.
+            onFatal: () => { instantDirectBroken = true; if (task === drawSerial) drawPlayer(); },
           });
           return;
         }
@@ -471,20 +565,21 @@ export default async function watch(ctx) {
       if (task !== drawSerial || sourceController.signal.aborted || active.kind !== 'instant') return;
       drawPanel('embed');
       render(playerNotice, protectedMode ? html`<div class="player-sandbox-notice" role="status"><div><b>Instant Play may refuse popup protection</b><p>If the player says “Remove sandbox”, use the button to reload without protection. The provider may open ads, popups or redirects.</p></div><button type="button" class="btn sm" data-allow-instant>Turn off protection &amp; retry</button></div>` : html``);
-      $('[data-allow-instant]', playerNotice)?.addEventListener('click', () => { protectedMode = false; setSetting('instantPopupProtection', false); drawPlayer(); });
+      $('[data-allow-instant]', playerNotice)?.addEventListener('click', () => { protectedMode = false; instantDirectBroken = false; setSetting('instantPopupProtection', false); drawPlayer(); });
       const src = instantEmbed(id, ep, audio, { server, autoplay: getSettings().autoplay !== false });
       mountEmbed(src, `${item.title} — ${epLabel}`, protectedMode);
     };
     drawPlayer();
     panel.addEventListener('click', (event) => {
       if (active.kind !== 'instant') return;
-      if (event.target.closest('[data-instant-retry]')) { drawPlayer(); return; }
-      if (event.target.closest('[data-instant-protect]')) { protectedMode = !protectedMode; setSetting('instantPopupProtection', protectedMode); drawPlayer(); return; }
+      if (event.target.closest('[data-instant-retry]')) { instantDirectBroken = false; drawPlayer(); return; }
+      if (event.target.closest('[data-instant-protect]')) { protectedMode = !protectedMode; instantDirectBroken = false; setSetting('instantPopupProtection', protectedMode); drawPlayer(); return; }
       const serverBtn = event.target.closest('[data-instant-server]');
-      if (serverBtn) { server = Number(serverBtn.dataset.instantServer); setSetting('instantServer', server); drawPlayer(); return; }
+      if (serverBtn) { server = Number(serverBtn.dataset.instantServer); instantDirectBroken = false; setSetting('instantServer', server); drawPlayer(); return; }
       const button = event.target.closest('[data-instant-audio]');
       if (!button) return;
       audio = button.dataset.instantAudio;
+      instantDirectBroken = false;
       setSetting('instantAudio', audio);
       drawPlayer();
     }, { signal: sourceController.signal });
@@ -553,6 +648,64 @@ export default async function watch(ctx) {
       const a = e.target.closest('[data-vidlink-audio]');
       if (a) { audio = a.dataset.vidlinkAudio; setSetting('vidlinkAudio', audio); }
       else if (!e.target.closest('[data-vidlink-retry]')) return;
+      drawPlayer();
+    }, { signal: sourceController.signal });
+  }
+
+  /* ----- Strm.cx (AniList-keyed sub/hardsub/softsub/dub + strmcx/v1 host bridge) ----- */
+  const STRM_LABELS = { sub: 'Sub', hsub: 'Hardsub', ssub: 'Softsub', dub: 'Dub' };
+  function connectStrm(frame) {
+    closeStrmBridge();
+    if (!frame?.contentWindow || typeof MessageChannel === 'undefined') return;
+    const channel = new MessageChannel();
+    strmPort = channel.port1;
+    let lastSaved = 0, completed = false;
+    const reply = (command, payload) => { try { channel.port1.postMessage({ protocol: 'strmcx/v1', type: 'command', command, payload }); } catch { /* port closed */ } };
+    channel.port1.onmessage = (event) => {
+      const msg = strmHostEvent(event.data);
+      if (!msg) return;
+      const { event: name, payload } = msg;
+      if (name === 'strmcx-time-update') {
+        const time = firstNum(payload.currentTime, payload.time);
+        const duration = firstNum(payload.duration);
+        if (Number.isFinite(time) && Number.isFinite(duration) && duration > 0 && duration <= 86400 && time >= 0 && time <= duration + 1 && Math.abs(time - lastSaved) >= 10) {
+          lastSaved = time;
+          setPos(posKey, Math.min(time, duration), duration);
+          if (time / duration > 0.9) toggleMark('anime', id, ep, true);
+        }
+      } else if (name === 'strmcx-ended') {
+        const time = firstNum(payload.currentTime, payload.time);
+        const duration = firstNum(payload.duration);
+        if (Number.isFinite(duration) && duration > 0) setPos(posKey, Math.min(Number.isFinite(time) ? time : duration, duration), duration);
+        if (!completed) { completed = true; onEnded(); }
+      } else if (name === 'strmcx-fullscreen-request') {
+        const target = $('.stage-wrap', ctx.el) || stage;
+        try { if (document.fullscreenElement) document.exitFullscreen?.(); else (target.requestFullscreen || target.webkitRequestFullscreen)?.call(target)?.catch?.(() => {}); } catch { /* fullscreen refused */ }
+      } else if (name === 'strmcx-keydown') {
+        if (payload.id !== undefined) reply('resolve-keydown', { id: payload.id, consumed: false });
+      }
+    };
+    try { frame.contentWindow.postMessage(strmConnectMessage(), STRM_ORIGIN, [channel.port2]); }
+    catch { closeStrmBridge(); }
+  }
+  function strmView() {
+    let track = STRM_TRACKS.includes(getSettings().strmTrack) ? getSettings().strmTrack : 'sub';
+    const drawPlayer = () => {
+      const color = ACCENT_HEX[getSettings().accent] || '8b5cf6';
+      const src = strmEmbed(id, ep, { track, color, autoplay: getSettings().autoplay !== false, startAt: getPos(posKey)?.pos || 0 });
+      mountEmbed(src, `${item.title} — Strm.cx`, true, { onFrame: (frame) => { if (active.kind === 'strm') connectStrm(frame); } });
+      render(panel, html`<div class="instant-panel glass strm-panel">
+        <div><b>Strm.cx</b><p class="muted">Episode ${ep} · ${STRM_LABELS[track]} track · progress, completion &amp; fullscreen requests sync back to Neurem</p></div>
+        <div class="seg" role="group" aria-label="Strm.cx track">${STRM_TRACKS.map((t) => html`<button type="button" data-strm-track="${t}" class="${track === t ? 'on' : ''}" aria-pressed="${track === t}">${STRM_LABELS[t]}</button>`)}</div>
+        <button type="button" class="btn sm" data-strm-retry>${icon('refresh')} Retry player</button>
+        <p class="muted instant-help">Strm.cx keys titles by AniList ID with sub, hardsub, softsub and dub tracks. Popup protection is enabled; if this track is unavailable, pick another track or source. <a href="${src}" target="_blank" rel="noopener noreferrer">Open player ${icon('ext')}</a></p>
+      </div>`);
+    };
+    drawPlayer();
+    panel.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-strm-track]');
+      if (b) { track = b.dataset.strmTrack; setSetting('strmTrack', track); }
+      else if (!e.target.closest('[data-strm-retry]')) return;
       drawPlayer();
     }, { signal: sourceController.signal });
   }

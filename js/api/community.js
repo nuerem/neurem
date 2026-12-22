@@ -230,6 +230,41 @@ export function babastreamEmbed(malId, episode, audio = 'sub') {
   return `https://babastream.top/embed/${Number(malId)}/${episode}/${audio}`;
 }
 
+/* ---------- strm.cx ---------------------------------------------------------
+   AniList/MAL-keyed embed with four tracks (sub, hsub, ssub, dub). The player
+   exposes a host integration protocol over a MessageChannel port for progress,
+   completion, fullscreen requests and key forwarding. */
+export const STRM_ORIGIN = 'https://strm.cx';
+export const STRM_PROTOCOL = 'strmcx/v1';
+export const STRM_TRACKS = Object.freeze(['sub', 'hsub', 'ssub', 'dub']);
+
+export function strmEmbed(id, episode, opts = {}) {
+  const track = opts.track || (opts.audio === 'dub' ? 'dub' : 'sub');
+  if (!/^\d+$/.test(String(id)) || !Number.isSafeInteger(Number(id)) || Number(id) < 1 || !Number.isSafeInteger(episode) || episode < 1 || !STRM_TRACKS.includes(track)) {
+    throw new Error('Invalid title, episode or track.');
+  }
+  const catalog = opts.catalog || 'anilist';
+  if (!['anilist', 'mal'].includes(catalog)) throw new Error('Invalid catalog.');
+  const url = new URL(`${STRM_ORIGIN}/stream/${catalog}/${Number(id)}/${episode}/${track}`);
+  if (opts.color && /^[0-9a-f]{6}$/i.test(opts.color)) url.searchParams.set('color', opts.color.toLowerCase());
+  if (opts.autoplay != null) url.searchParams.set('autoplay', opts.autoplay ? '1' : '0');
+  if (opts.startAt > 5) url.searchParams.set('start', String(Math.floor(opts.startAt)));
+  return url.href;
+}
+
+/** Message posted to a strm.cx iframe (with a transferred port) once it loads. */
+export function strmConnectMessage() {
+  return { protocol: STRM_PROTOCOL, type: 'connect' };
+}
+
+/** Normalise an incoming strm.cx host-protocol event. Unknown shapes return null. */
+export function strmHostEvent(data) {
+  if (!data || typeof data !== 'object' || data.protocol !== STRM_PROTOCOL || data.type !== 'event') return null;
+  const event = String(data.event || '');
+  if (!event.startsWith('strmcx-')) return null;
+  return { event, payload: data.payload && typeof data.payload === 'object' ? data.payload : {} };
+}
+
 // Separate, documented AniList episode-player endpoints; providers control the streams.
 export const EXTRA_PLAYERS = Object.freeze({
   supaplay: { label: 'SupaPlay', base: 'https://supaplay.fun' },
