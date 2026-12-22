@@ -1,6 +1,6 @@
 // Player subtitle conversion and enhanced Instant play crypto checks (no browser needed).
 import assert from 'node:assert/strict';
-import { srtToVtt } from '../js/player.js';
+import { srtToVtt, segmentMarks } from '../js/player.js';
 import { instantEmbed, withAutoplay, decryptInstantSource, signInstantUrl } from '../js/api/community.js';
 
 /* ---- SRT → WebVTT conversion (the caption pipeline) ---- */
@@ -39,5 +39,19 @@ const signed = await signInstantUrl(`https://cdn.example/${path1}/${path2}/maste
 assert.ok(/[?&]token=/.test(signed), 'tokenizable stream URLs get a token');
 assert.equal(await signInstantUrl('https://cdn.example/plain.m3u8'), 'https://cdn.example/plain.m3u8', 'plain URLs pass through');
 assert.equal(await signInstantUrl('https://cdn.example/master.m3u8?token=keep'), 'https://cdn.example/master.m3u8?token=keep', 'existing tokens are not duplicated');
+
+/* ---- Seek-bar intro / outro segment marks ---- */
+assert.deepEqual(segmentMarks(0, 12, 102, 1300, 1390), [], 'no duration → no marks');
+assert.deepEqual(segmentMarks(NaN, 0, 90), [], 'invalid duration → no marks');
+assert.deepEqual(segmentMarks(-5, 0, 90), [], 'negative duration → no marks');
+assert.deepEqual(segmentMarks(1000, 100, 190, 800, 900), [
+  { kind: 'intro', start: 10, end: 19 },
+  { kind: 'outro', start: 80, end: 90 },
+], 'intro and outro map to percentages of the media duration');
+assert.deepEqual(segmentMarks(1000, 0, 90), [{ kind: 'intro', start: 0, end: 9 }], 'an intro starting at zero is kept');
+assert.deepEqual(segmentMarks(100, 0, 0.5, 0, 0), [], 'sub-second spans are dropped');
+assert.deepEqual(segmentMarks(100, 0, 0, 0, 0), [], 'empty spans are dropped');
+assert.deepEqual(segmentMarks(100, 50, 400, -10, 0), [{ kind: 'intro', start: 50, end: 100 }], 'marks clamp to the media duration');
+assert.deepEqual(segmentMarks(100, 10, 20, 90, 500), [{ kind: 'intro', start: 10, end: 20 }, { kind: 'outro', start: 90, end: 100 }], 'an outro running past the end clamps at 100%');
 
 console.log('Player caption and enhanced playback checks passed');

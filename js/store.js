@@ -49,6 +49,7 @@ export const DEFAULT_SETTINGS = {
   anipmHardsub: false,
   anipmPopupProtection: false,
   babastreamAudio: 'sub',
+  strmTrack: 'sub',        // strm.cx: sub | hsub | ssub | dub
   aniweebServer: 1,
   kitsuneAudio: 'sub',
   anivexaAudio: 'sub',

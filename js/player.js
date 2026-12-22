@@ -32,6 +32,23 @@ export function srtToVtt(srt) {
   return `WEBVTT\n\n${body}`;
 }
 
+/** Percent spans for the intro/outro segments on the seek bar (0–100). Invalid spans are dropped. */
+export function segmentMarks(duration, introStart = 0, introEnd = 0, outroStart = 0, outroEnd = 0) {
+  const d = Number(duration);
+  if (!Number.isFinite(d) || d <= 0) return [];
+  const marks = [];
+  const pct = (v) => Math.round((v / d) * 10000) / 100;
+  const add = (kind, a, b) => {
+    const s = Math.min(d, Math.max(0, Number(a) || 0));
+    const e = Math.min(d, Math.max(0, Number(b) || 0));
+    if (e - s < 1) return;
+    marks.push({ kind, start: pct(s), end: pct(e) });
+  };
+  add('intro', introStart, introEnd);
+  add('outro', outroStart, outroEnd);
+  return marks;
+}
+
 function shortTag(entry) {
   const tag = (entry.lang || entry.label || '').trim();
   if (!tag) return 'CC';
@@ -39,7 +56,7 @@ function shortTag(entry) {
 }
 
 export function createPlayer(host, opts = {}) {
-  const { src, poster, subtitle, format, crossOrigin = false, startAt = 0, onProgress, onEnded, onError, autoplay = false, label = '',
+  const { src, poster, subtitle, format, crossOrigin = false, startAt = 0, onProgress, onEnded, onError, onNext, onReplay, nextLabel = '', autoplay = false, label = '',
     introStart = 0, introEnd = 0, autoSkipIntro = false, outroStart = 0, outroEnd = 0, onOutroStart, onTheaterToggle, theater = false } = opts;
   host.innerHTML = html`<div class="vp" tabindex="0" aria-label="${label || 'Video player'}">
     <video playsinline webkit-playsinline preload="metadata" ${poster ? html`poster="${poster}"` : ''}></video>
@@ -47,9 +64,11 @@ export function createPlayer(host, opts = {}) {
     <div class="vp-center"><button class="vp-bigplay" aria-label="Play">${icon('play')}</button><div class="spinner vp-spin" hidden></div></div>
     <button type="button" class="vp-unmute" hidden>${icon('volume')} Tap for sound</button>
     <button type="button" class="vp-skip" hidden>Skip intro <kbd>S</kbd></button>
+    <div class="vp-seekflash" hidden aria-hidden="true"></div>
+    <div class="vp-ended" hidden><div class="vp-ended-card"><b>Finished</b>${label ? html`<span class="vp-ended-note">${label}</span>` : ''}<div class="vp-ended-actions"><button type="button" class="btn sm primary" data-ended="replay">${icon('refresh')} Replay</button>${onNext ? html`<button type="button" class="btn sm" data-ended="next">${icon('skipN')} ${nextLabel || 'Next episode'}</button>` : ''}</div></div></div>
     <div class="vp-msg" hidden></div>
     <div class="vp-controls">
-      <div class="vp-seek"><div class="vp-buf"></div><input type="range" class="vp-range" min="0" max="1000" value="0" step="1" aria-label="Seek"><span class="vp-tip" hidden></span></div>
+      <div class="vp-seek"><div class="vp-buf"></div><div class="vp-marks" aria-hidden="true"></div><input type="range" class="vp-range" min="0" max="1000" value="0" step="1" aria-label="Seek"><span class="vp-tip" hidden></span></div>
       <div class="vp-row">
         <button data-c="play" aria-label="Play / pause">${icon('play')}</button>
         <button data-c="back" aria-label="Back 10 seconds" title="-10s (J)">${icon('rewind')}</button>
@@ -82,6 +101,13 @@ export function createPlayer(host, opts = {}) {
   try { vol = Number(localStorage.getItem('nx:vol') ?? 1); muted = localStorage.getItem('nx:muted') === '1'; } catch { /* storage may be disabled on a TV */ }
   v.volume = Number.isFinite(vol) ? clamp(vol, 0, 1) : 1; volRange.value = v.volume;
   v.muted = muted;
+  // Remember the viewer's preferred playback speed across episodes and player instances.
+  try { const savedSpeed = SPEEDS.indexOf(Number(localStorage.getItem('nx:speed'))); if (savedSpeed >= 0) speedI = savedSpeed; } catch { /* storage may be disabled on a TV */ }
+  const applySpeed = () => {
+    try { v.defaultPlaybackRate = SPEEDS[speedI]; v.playbackRate = SPEEDS[speedI]; } catch { /* not ready */ }
+    btn('speed').textContent = `${SPEEDS[speedI]}×`;
+  };
+  applySpeed();
 
   const setIcon = (b, name) => { b.innerHTML = icon(name).toString(); };
   const showMsg = (t) => { msg.hidden = !t; msg.textContent = t || ''; };
@@ -246,7 +272,40 @@ export function createPlayer(host, opts = {}) {
   };
   skipBtn.addEventListener('click', skipSegment);
 
+  /* ----- ended overlay (replay / next episode) ----- */
+  const endedEl = $('.vp-ended', root);
+  let showingEnded = false;
+  const showEnded = () => {
+    if (!endedEl) return;
+    showingEnded = true; endedEl.hidden = false; root.classList.add('show', 'is-ended');
+  };
+  const hideEnded = () => {
+    if (!endedEl || !showingEnded) return;
+    showingEnded = false; endedEl.hidden = true; root.classList.remove('is-ended');
+  };
+  const replay = () => {
+    hideEnded();
+    try { v.currentTime = 0; } catch { /* stream not seekable yet */ }
+    introDone = !introLength; outroFired = !outroAt; outroSkipped = !outroFinish;
+    syncSkip();
+    onReplay?.();
+    requestPlay();
+  };
+  endedEl?.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-ended]');
+    if (!b) return;
+    if (b.dataset.ended === 'replay') replay();
+    else if (b.dataset.ended === 'next') { hideEnded(); onNext?.(); }
+  });
+
   /* ----- state ----- */
+  const marksEl = $('.vp-marks', root);
+  const paintMarks = () => {
+    if (!marksEl) return;
+    const d = v.duration || 0;
+    const list = segmentMarks(d, opStart, introLength, outroAt, outroFinish);
+    marksEl.innerHTML = list.map((m) => `<span class="vp-mark vp-mark-${m.kind}" style="left:${m.start.toFixed(2)}%;width:${Math.max(0.5, m.end - m.start).toFixed(2)}%"></span>`).join('');
+  };
   const paint = () => {
     const d = v.duration || 0, t = v.currentTime || 0;
     if (!seeking && d) range.value = (t / d) * 1000;
@@ -265,8 +324,9 @@ export function createPlayer(host, opts = {}) {
   v.addEventListener('loadedmetadata', () => {
     if (startAt > 5 && startAt < v.duration - 15) v.currentTime = startAt;
     if (introLength && (v.currentTime || 0) >= introLength - 2) introDone = true;
-    paint(); syncSkip();
+    applySpeed(); paintMarks(); paint(); syncSkip();
   });
+  v.addEventListener('durationchange', paintMarks);
   v.addEventListener('timeupdate', () => {
     paint();
     const t = v.currentTime || 0;
@@ -276,13 +336,13 @@ export function createPlayer(host, opts = {}) {
     if (Date.now() - lastSave > 5000 && v.duration) { lastSave = Date.now(); onProgress?.(v.currentTime, v.duration); }
   });
   v.addEventListener('progress', paint);
-  v.addEventListener('play', syncPlay); v.addEventListener('pause', () => { clearTimeout(stallT); spin.hidden = true; syncPlay(); if (v.duration) onProgress?.(v.currentTime, v.duration); });
-  v.addEventListener('ended', () => { syncPlay(); onProgress?.(v.duration, v.duration); onEnded?.(); });
+  v.addEventListener('play', () => { hideEnded(); applySpeed(); syncPlay(); }); v.addEventListener('pause', () => { clearTimeout(stallT); spin.hidden = true; syncPlay(); if (v.duration) onProgress?.(v.currentTime, v.duration); });
+  v.addEventListener('ended', () => { syncPlay(); showEnded(); onProgress?.(v.duration, v.duration); onEnded?.(); });
   v.addEventListener('waiting', () => {
     spin.hidden = false; clearTimeout(stallT);
     stallT = setTimeout(() => { if (!destroyed && !v.paused) showMsg('Still buffering. Try another source or a lower quality. Some TVs cannot play every video format.'); }, 12000);
   });
-  v.addEventListener('playing', () => { clearTimeout(stallT); spin.hidden = true; showMsg(''); if (!v.muted) unmuteBtn.hidden = true; });
+  v.addEventListener('playing', () => { hideEnded(); clearTimeout(stallT); spin.hidden = true; showMsg(''); if (!v.muted) unmuteBtn.hidden = true; });
   v.addEventListener('canplay', () => { clearTimeout(stallT); spin.hidden = true; });
   v.addEventListener('error', () => {
     if (hls) return;
@@ -320,7 +380,7 @@ export function createPlayer(host, opts = {}) {
     if (playing()) hideT = setTimeout(() => root.classList.remove('show'), 2600);
   };
   big.addEventListener('click', toggle);
-  v.addEventListener('click', () => { if (!v.controls) toggle(); });
+  v.addEventListener('click', () => { if (Date.now() < suppressClickUntil) return; if (!v.controls) toggle(); });
   const setNativeControls = (enabled) => {
     v.controls = enabled; v.tabIndex = enabled ? 0 : -1; root.classList.toggle('native-controls', enabled);
     nativeToggle.setAttribute('aria-pressed', String(enabled)); nativeToggle.textContent = enabled ? 'App controls' : 'TV controls';
@@ -330,6 +390,45 @@ export function createPlayer(host, opts = {}) {
   v.addEventListener('dblclick', fullscreen);
   root.addEventListener('mousemove', bumpControls);
   root.addEventListener('touchstart', bumpControls, { passive: true });
+
+  /* ----- touch gestures: double-tap left/right seeks ∓10s; single tap toggles play ----- */
+  const seekFlash = $('.vp-seekflash', root);
+  let flashT = null, lastTap = null, tapTimer = null, suppressClickUntil = 0, touchStart = null;
+  const flashSeek = (text) => {
+    if (!seekFlash) return;
+    seekFlash.textContent = text;
+    seekFlash.hidden = false;
+    seekFlash.classList.remove('pop');
+    void seekFlash.offsetWidth;
+    seekFlash.classList.add('pop');
+    clearTimeout(flashT);
+    flashT = setTimeout(() => { seekFlash.hidden = true; seekFlash.classList.remove('pop'); }, 720);
+  };
+  const touchInControls = (target) => !!target?.closest?.('.vp-controls, .vp-skip, .vp-unmute, .vp-ended, .vp-native-toggle');
+  root.addEventListener('touchstart', (e) => {
+    if (e.touches.length > 1) { lastTap = null; clearTimeout(tapTimer); tapTimer = null; touchStart = null; return; }
+    const t = e.touches[0];
+    touchStart = { x: t.clientX, y: t.clientY, ignore: touchInControls(e.target) || v.controls };
+  }, { passive: true });
+  root.addEventListener('touchend', (e) => {
+    const start = touchStart; touchStart = null;
+    if (!start || start.ignore || e.changedTouches.length !== 1) return;
+    const t = e.changedTouches[0];
+    if (Math.abs(t.clientX - start.x) > 14 || Math.abs(t.clientY - start.y) > 14) { lastTap = null; return; }
+    const now = Date.now();
+    suppressClickUntil = now + 800;
+    const rect = root.getBoundingClientRect();
+    const side = t.clientX < rect.left + rect.width / 2 ? -1 : 1;
+    if (lastTap && now - lastTap.at < 340 && lastTap.side === side) {
+      clearTimeout(tapTimer); tapTimer = null; lastTap = null;
+      skip(side * 10);
+      flashSeek(`${side < 0 ? '−' : '+'}10s`);
+      return;
+    }
+    lastTap = { at: now, side };
+    clearTimeout(tapTimer);
+    tapTimer = setTimeout(() => { tapTimer = null; lastTap = null; if (!destroyed) toggle(); }, 300);
+  }, { passive: true });
   root.addEventListener('mouseleave', () => { if (playing()) root.classList.remove('show'); });
   range.addEventListener('input', () => { seeking = true; if (v.duration) { try { v.currentTime = (range.value / 1000) * v.duration; paint(); } catch { showMsg('The stream is not ready to seek yet.'); } } });
   range.addEventListener('change', () => { seeking = false; });
@@ -345,7 +444,7 @@ export function createPlayer(host, opts = {}) {
     else if (c === 'full') fullscreen();
     else if (c === 'theater' && onTheaterToggle) { const next = onTheaterToggle(); b.setAttribute('aria-pressed', String(!!next)); }
     else if (c === 'pip') { if (document.pictureInPictureElement) document.exitPictureInPicture(); else v.requestPictureInPicture?.().catch(() => {}); }
-    else if (c === 'speed') { speedI = (speedI + 1) % SPEEDS.length; v.playbackRate = SPEEDS[speedI]; b.textContent = `${SPEEDS[speedI]}×`; }
+    else if (c === 'speed') { speedI = (speedI + 1) % SPEEDS.length; applySpeed(); try { localStorage.setItem('nx:speed', String(SPEEDS[speedI])); } catch { /* storage may be disabled */ } }
     else if (c === 'cc') cycleCaptions();
     else if (c === 'quality' && hls) {
       const order = [-1, ...levels.map((l) => l.i)];
@@ -400,7 +499,7 @@ export function createPlayer(host, opts = {}) {
     skipIntro: skipSegment,
     destroy() {
       destroyed = true;
-      clearTimeout(hideT); clearTimeout(stallT);
+      clearTimeout(hideT); clearTimeout(stallT); clearTimeout(flashT); clearTimeout(tapTimer);
       document.removeEventListener('keydown', onKey);
       document.removeEventListener('fullscreenchange', onFullscreen);
       if (v.duration) onProgress?.(v.currentTime, v.duration);

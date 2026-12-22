@@ -61,7 +61,9 @@ async function mockNetwork(page) {
     // Public CORS relays stay offline in tests so provider-failure paths are
     // deterministic on runners with real internet access.
     if (['api.allorigins.win', 'r.jina.ai', 'api.codetabs.com', 'corsproxy.io'].includes(u.hostname)) return req.respond({ status: 503, contentType: 'text/plain', body: 'relay offline in tests' });
-    if (['supaplay.fun', 'aniembed.se', 'www.moviesnexus.fun', 'megavid.buzz', 'shonen.to', 'vidlink.pro', 'ani.pm', 'babastream.top', 'cdn.4animo.xyz', 'vidnest.fun', 'anilink.cc'].includes(u.hostname)) return req.respond({ status: 200, contentType: 'text/html', body: '<html><body>Episode player mock</body></html>' });
+    // Held requests let a test stall a specific provider (e.g. to exercise the embed watchdog).
+    if (heldImage && heldImage.match(url)) { heldImage.requests.push(req); return; }
+    if (['supaplay.fun', 'aniembed.se', 'www.moviesnexus.fun', 'megavid.buzz', 'shonen.to', 'vidlink.pro', 'strm.cx', 'ani.pm', 'babastream.top', 'cdn.4animo.xyz', 'vidnest.fun', 'anilink.cc'].includes(u.hostname)) return req.respond({ status: 200, contentType: 'text/html', body: '<html><body>Episode player mock</body></html>' });
     // Companion open-source APIs: AniZip metadata, AniSkip timings, trace.moe scene search.
     if (u.hostname === 'api.ani.zip' && u.pathname === '/mappings') {
       const id = Number(u.searchParams.get('anilist_id'));
@@ -135,7 +137,6 @@ async function mockNetwork(page) {
     if (blockReaderImages && u.hostname === 'uploads.mangadex.org' && u.pathname.startsWith('/data/')) return req.abort();
     if (u.hostname === 'api.mangadex.org') return req.respond(blockMangaDex ? { status: 403, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: '{}' } : json(mangadex(url)));
     if (u.hostname === 'archive.org' && !u.pathname.startsWith('/download') && !u.pathname.startsWith('/services')) return req.respond(json(archive(url)));
-    if (heldImage && heldImage.match(url)) { heldImage.requests.push(req); return; }
     if (/\.(jpg|jpeg|png|webp)(\?|$)|services\/img|\/uploads\.mangadex/i.test(url) || /anilist|mangadex|archive\.org\/services/.test(u.hostname + u.pathname)) {
       return req.respond({ status: 200, contentType: 'image/svg+xml', headers: { 'access-control-allow-origin': '*' }, body: imageFor(url) });
     }
@@ -169,6 +170,11 @@ try {
   };
   const text = (sel) => page.$eval(sel, (e) => e.textContent.trim()).catch(() => '');
   const count = (sel) => page.$$eval(sel, (e) => e.length).catch(() => 0);
+  // Wait until the stage iframe points at a path suffix (used after retries that first re-try direct playback).
+  const waitFrame = (suffix, timeout = 6000) => page.waitForFunction((p) => {
+    const f = document.querySelector('#stage iframe');
+    try { return !!f && new URL(f.src).pathname.endsWith(p); } catch { return false; }
+  }, { timeout }, suffix).then(() => true).catch(() => false);
   // Activate a control from the DOM (immune to sticky-header hit testing).
   const __activate = (selector) => page.$eval(selector, (element) => element.click());
   // Scroll a strip to one of its chips using the shared carousel helper.
@@ -340,7 +346,7 @@ try {
   check('unavailable MKissa is not presented as a playable provider', !(await page.$('[data-src="mkissa"]')));
   check('instant player remembers audio and episode', await (async () => {
     await page.click('[data-instant-audio="dub"]');
-    const switched = await page.$eval('#stage iframe', (e) => new URL(e.src).pathname.endsWith('/1000/1/dub'));
+    const switched = await waitFrame('/1000/1/dub');
     // A full navigation avoids racing the router's re-render: the saved audio
     // choice must survive a reload on the next episode.
     await visit('/watch/1000/2', '#stage iframe');
@@ -350,21 +356,23 @@ try {
       throw new Error(`audio memory failed: ${JSON.stringify(state)}`);
     }
     await visit('/watch/1000/1', '#stage iframe'); await page.click('[data-instant-audio="sub"]');
-    return await page.$eval('#stage iframe', (e) => new URL(e.src).pathname.endsWith('/1000/1/sub'));
+    return await waitFrame('/1000/1/sub');
   })());
   check('optional popup protection constrains the instant player', await (async () => {
     await page.$eval('[data-instant-protect]', (e) => e.click());
     const sandbox = await page.$eval('#stage iframe', (f) => f.getAttribute('sandbox'));
     const on = await page.$eval('[data-instant-protect]', (e) => e.getAttribute('aria-pressed') === 'true');
     await page.$eval('[data-instant-protect]', (e) => e.click());
-    return on && sandbox && !sandbox.includes('allow-popups') && !sandbox.includes('allow-top-navigation') && !(await page.$eval('#stage iframe', (f) => f.hasAttribute('sandbox')));
+    const unprotected = await page.waitForFunction(() => { const f = document.querySelector('#stage iframe'); return !!f && !f.hasAttribute('sandbox'); }, { timeout: 6000 }).then(() => true).catch(() => false);
+    return on && sandbox && !sandbox.includes('allow-popups') && !sandbox.includes('allow-top-navigation') && unprotected;
   })());
   check('sandbox rejection has an explicit, warned retry without protection', await (async () => {
     await page.$eval('[data-instant-protect]', (e) => e.click());
     const warning = await page.$eval('#player-notice', (e) => e.textContent.includes('Remove sandbox') && e.textContent.includes('popups'));
     await page.$eval('[data-allow-instant]', (e) => e.click());
-    const reset = await page.$eval('#stage iframe', (e) => !e.hasAttribute('sandbox') && new URL(e.src).pathname.endsWith('/1000/1/sub'));
+    const reset = await waitFrame('/1000/1/sub') && await page.$eval('#stage iframe', (e) => !e.hasAttribute('sandbox'));
     const retained = await page.evaluate(async () => (await import('./js/store.js')).getSettings().instantPopupProtection === false);
+    await new Promise((r) => setTimeout(r, 150));
     return warning && reset && retained && !(await page.$('[data-allow-instant]'));
   })());
   check('TV playback help reports capabilities without promising provider support', await (async () => {
@@ -441,7 +449,28 @@ try {
   })());
   check('instant player retry remains on the episode', await (async () => {
     await page.click('[data-instant-retry]');
-    return await page.$eval('#stage iframe', (e) => new URL(e.src).pathname.endsWith('/1000/1/sub'));
+    return await waitFrame('/1000/1/sub');
+  })());
+  check('instant retry re-attempts enhanced playback before falling back to the embed', await (async () => {
+    // With no worker configured the direct attempt fails and the embed takes over.
+    // A manual retry must try direct playback again instead of staying stuck on the embed.
+    await visit('/watch/1000/1', '#stage iframe');
+    const direct = (u) => u.includes('megaplay.buzz/stream/ani/1000/1/sub') && !u.includes('autoplay=');
+    const before = networkRequests.filter(direct).length;
+    const held = { match: direct, requests: [] };
+    heldImage = held;
+    try {
+      await page.$eval('[data-instant-retry]', (e) => e.click());
+      const loading = await page.waitForFunction(() => document.querySelector('#stage.placeholder')?.textContent.includes('Loading the episode'), { timeout: 3000 }).then(() => true).catch(() => false);
+      const retried = networkRequests.filter(direct).length > before;
+      // Release the stalled direct probe; it finds no source and the embed takes over.
+      for (const req of [...held.requests]) { try { req.respond({ status: 200, contentType: 'text/html', body: '<html><body>Episode player mock</body></html>' }); } catch { /* already handled */ } }
+      held.requests.length = 0; heldImage = null;
+      return loading && retried && await waitFrame('/1000/1/sub');
+    } finally {
+      heldImage = null;
+      for (const req of held.requests) { try { req.respond({ status: 200, contentType: 'text/html', body: '<html><body>Episode player mock</body></html>' }); } catch { /* already handled */ } }
+    }
   })());
   check('unwanted watch tabs are removed', await (async () => !(await page.$('[data-src="yt-0"]')) && !(await page.$('[data-src="trailer"]')) && !(await page.$('[data-src="mine"]')) && !(await page.$('[data-src="official"]')))());
   check('anime alternatives prioritize the sample-tested players', await (async () => {
@@ -529,6 +558,54 @@ try {
     if (!babaDub || !babaHash.includes('?src=babastream')) playerProblems.push(`babastream dub/hash: ${babaDub} ${babaHash} src=${await page.$eval('#stage iframe', (f) => f.src)}`);
     return playerProblems.length === 0;
   })(), playerProblems.join(' | '));
+  check('Strm.cx streams AniList-keyed tracks with a sandboxed embed', await (async () => {
+    await visit('/watch/1000/1', '#tabs [data-src="strm"]');
+    await page.$eval('[data-src="strm"]', (e) => e.click());
+    await page.waitForSelector('#stage iframe');
+    const first = await page.$eval('#stage iframe', (f) => {
+      const u = new URL(f.src);
+      return { host: u.hostname, path: u.pathname, color: u.searchParams.get('color'), autoplay: u.searchParams.get('autoplay'), sandbox: f.getAttribute('sandbox') || '' };
+    });
+    const trackButtons = await page.$$eval('[data-strm-track]', (els) => els.map((el) => el.dataset.strmTrack).join(','));
+    await page.$eval('[data-strm-track="dub"]', (e) => e.click());
+    const dub = await page.$eval('#stage iframe', (f) => new URL(f.src).pathname);
+    await page.$eval('[data-strm-track="hsub"]', (e) => e.click());
+    const hsub = await page.$eval('#stage iframe', (f) => new URL(f.src).pathname);
+    const state = await page.evaluate(async () => ({ saved: (await import('./js/store.js')).getSettings().strmTrack, hash: location.hash }));
+    await page.$eval('[data-strm-track="sub"]', (e) => e.click());
+    return first.host === 'strm.cx' && first.path === '/stream/anilist/1000/1/sub' && /^[0-9a-f]{6}$/.test(first.color || '') && first.autoplay === '1'
+      && first.sandbox.includes('allow-scripts') && first.sandbox.includes('allow-same-origin') && !first.sandbox.includes('allow-popups')
+      && trackButtons === 'sub,hsub,ssub,dub' && dub === '/stream/anilist/1000/1/dub' && hsub === '/stream/anilist/1000/1/hsub'
+      && state.saved === 'hsub' && state.hash.includes('?src=strm');
+  })());
+  check('stalled embeds time out, offer manual control and auto-switch to the next untried source', await (async () => {
+    await visit('/watch/1000/1', '#tabs [data-src="vidlink"]');
+    await page.evaluate(() => { window.__nxEmbedWatchdogMs = 400; window.__nxAutoFallbackMs = 900; });
+    const held = { match: (url) => url.includes('vidlink.pro'), requests: [] };
+    heldImage = held;
+    try {
+      await page.$eval('[data-src="vidlink"]', (e) => e.click());
+      await page.waitForSelector('#player-notice .player-failover-notice [data-failover-cancel]', { timeout: 5000 });
+      const notice = await page.$eval('#player-notice .player-failover-notice', (el) => el.textContent);
+      const failedChip = await page.$eval('#tabs [data-src="vidlink"]', (el) => el.classList.contains('failed') && el.title.includes('failed'));
+      await page.$eval('[data-failover-cancel]', (el) => el.click());
+      const cancelled = await page.$eval('#player-notice', (el) => !el.querySelector('[data-failover-left]') && !el.querySelector('[data-failover-cancel]'));
+      await new Promise((r) => setTimeout(r, 1050));
+      const stayed = await page.$eval('#tabs [data-src="vidlink"]', (el) => el.getAttribute('aria-selected') === 'true');
+      await page.$eval('[data-vidlink-retry]', (el) => el.click());
+      await page.waitForSelector('#player-notice .player-failover-notice [data-failover-left]', { timeout: 5000 });
+      // Give the next provider a generous load window once the failover timer is armed.
+      await page.evaluate(() => { window.__nxEmbedWatchdogMs = 8000; });
+      await page.waitForFunction(() => document.querySelector('#tabs [data-src="strm"]')?.getAttribute('aria-selected') === 'true' && document.querySelector('#stage iframe')?.src.startsWith('https://strm.cx/stream/anilist/1000/1/'), { timeout: 8000 });
+      const after = await page.evaluate(() => ({ hash: location.hash, notice: document.querySelector('#player-notice').textContent.trim(), tab: document.querySelector('#tabs [aria-selected="true"]')?.dataset.src }));
+      return notice.includes('isn’t responding') && notice.includes('Switching to') && notice.includes('Strm.cx')
+        && failedChip && cancelled && stayed && after.tab === 'strm' && after.hash.includes('?src=strm') && after.notice === '';
+    } finally {
+      heldImage = null;
+      for (const req of held.requests) { try { req.abort(); } catch { /* already handled */ } }
+      await page.evaluate(() => { delete window.__nxEmbedWatchdogMs; delete window.__nxAutoFallbackMs; }).catch(() => {});
+    }
+  })());
   let companionDetail = '';
   check('AniZip episode card and AniSkip timings enrich the watch page', await (async () => {
     await visit('/watch/1000/1', '#ep-overview');
@@ -1373,6 +1450,34 @@ try {
     await page.waitForSelector('.pal-item[href]', { timeout: 6000 });
     if (SHOTS) await page.screenshot({ path: new URL('./__screens__/palette.png', import.meta.url).pathname });
     return true;
+  })());
+  check('command palette idle state offers working quick actions', await (async () => {
+    await visit('/', '.hero-slide.active');
+    await page.keyboard.down('Control'); await page.keyboard.press('k'); await page.keyboard.up('Control');
+    await page.waitForSelector('#palette .pal-act');
+    const labels = await page.$$eval('#palette .pal-act', (els) => els.map((el) => el.textContent.trim()).join(' | '));
+    const before = await page.evaluate(async () => (await import('./js/store.js')).getSettings().theme);
+    await page.$$eval('#palette .pal-act', (els) => { els.find((el) => el.textContent.includes('Switch theme'))?.click(); });
+    await new Promise((r) => setTimeout(r, 80));
+    const after = await page.evaluate(async () => ({ open: !!document.querySelector('#palette'), theme: (await import('./js/store.js')).getSettings().theme, html: document.documentElement.dataset.theme }));
+    for (let i = 0; i < 3; i++) {
+      const current = await page.evaluate(async () => (await import('./js/store.js')).getSettings().theme);
+      if (current === before) break;
+      await page.$eval('[data-action="theme"]', (e) => e.click());
+    }
+    await page.evaluate(() => { const t = document.querySelector('#toasts'); if (t) t.innerHTML = ''; });
+    return labels.includes('Continue watching') && labels.includes('Switch theme to') && labels.includes('Keyboard shortcuts')
+      && !after.open && after.theme !== before && after.html === after.theme;
+  })());
+  check('topbar theme control cycles dark → OLED → light and back', await (async () => {
+    const start = await page.evaluate(async () => (await import('./js/store.js')).getSettings().theme);
+    const seen = [];
+    for (let i = 0; i < 3; i++) {
+      await page.$eval('[data-action="theme"]', (e) => e.click());
+      seen.push(await page.evaluate(async () => { const s = (await import('./js/store.js')).getSettings().theme; return document.documentElement.dataset.theme === s ? s : 'mismatch'; }));
+    }
+    await page.evaluate(() => { const t = document.querySelector('#toasts'); if (t) t.innerHTML = ''; });
+    return start === 'dark' && seen.join(',') === 'oled,light,dark';
   })());
 
   console.log('Mobile');
