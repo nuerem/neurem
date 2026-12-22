@@ -1452,6 +1452,9 @@ try {
     return true;
   })());
   check('command palette idle state offers working quick actions', await (async () => {
+    // The previous check leaves the palette open with a query; close it so the next
+    // open starts in the idle state (visiting '/' again is a same-document navigation).
+    await page.keyboard.press('Escape');
     await visit('/', '.hero-slide.active');
     await page.keyboard.down('Control'); await page.keyboard.press('k'); await page.keyboard.up('Control');
     await page.waitForSelector('#palette .pal-act');
